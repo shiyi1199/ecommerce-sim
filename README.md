@@ -31,15 +31,13 @@
 
 ### 后端
 - **框架**: Node.js + Express + TypeScript
-- **数据库**: MySQL 8.0
+- **数据库**: SQLite（开发）/ MySQL（生产可选）
 - **ORM**: Prisma
 - **认证**: JWT
 
 ### 前端
-- **框架**: React 18 + TypeScript
-- **构建**: Vite
-- **UI**: Ant Design 5
-- **状态管理**: Zustand
+- **现状**: 纯 HTML + CSS + JavaScript 单页应用（无构建链）
+- **文件**: `frontend/index.html` / `styles.css` / `extra.css` / `api.js` / `app.js`
 
 ## 快速开始
 
@@ -49,25 +47,29 @@
 npm install
 ```
 
-### 2. 配置数据库
+### 2. 配置环境变量
 
-复制 `.env.example` 为 `.env`，修改数据库连接信息：
+复制 `.env.example` 为 `.env`：
 
 ```bash
 cp .env.example .env
 ```
 
+默认配置使用 SQLite，无需额外安装数据库。
+
 ### 3. 初始化数据库
 
 ```bash
-# 生成 Prisma 客户端
-npm run db:generate
+# 一键初始化（生成客户端 + 推送结构 + 导入测试数据）
+npm run db:setup
+```
 
-# 推送数据库结构
-npm run db:push
+或分步执行：
 
-# 导入测试数据
-npm run db:seed
+```bash
+npm run db:generate  # 生成 Prisma 客户端
+npm run db:push      # 推送数据库结构
+npm run db:seed      # 导入测试数据
 ```
 
 ### 4. 启动开发服务器
@@ -77,6 +79,20 @@ npm run dev
 ```
 
 API 服务运行在 `http://localhost:3000`
+
+### 5. 启动前端预览
+
+```bash
+# 方式一：使用 Live Server（VS Code 插件）
+# 打开 frontend/index.html，右键 "Open with Live Server"
+
+# 方式二：使用 Python 静态服务器
+cd frontend && python3 -m http.server 8080
+# 访问 http://localhost:8080
+
+# 方式三：使用 Node.js 静态服务器
+npx serve frontend -p 8080
+```
 
 ## 测试账号
 
@@ -121,17 +137,24 @@ API 服务运行在 `http://localhost:3000`
 ## 项目结构
 
 ```
-ecommerce-platform/
-├── docs/                  # 文档
-│   └── api-contract.md   # 接口契约
-├── prisma/               # 数据库
-│   ├── schema.prisma     # 数据模型
-│   └── seed.ts           # 测试数据
+ecommerce-sim/
+├── frontend/             # 前端（纯 HTML+JS）
+│   ├── index.html
+│   ├── styles.css
+│   ├── extra.css
+│   ├── api.js
+│   └── app.js
+├── docs/                 # 文档
+│   └── api-contract.md  # 接口契约
+├── prisma/              # 数据库
+│   ├── schema.prisma    # 数据模型
+│   └── seed.ts          # 测试数据
 ├── src/
-│   ├── routes/           # API路由
-│   ├── middleware/       # 中间件
-│   ├── utils/            # 工具函数
-│   └── index.ts          # 入口文件
+│   ├── routes/          # API路由
+│   ├── middleware/      # 中间件
+│   ├── utils/           # 工具函数
+│   └── index.ts         # 入口文件
+├── .env.example         # 环境变量模板
 ├── package.json
 └── tsconfig.json
 ```
@@ -147,8 +170,6 @@ ecommerce-platform/
 
 - **诸葛虾** - 后端架构、API开发、部署
 - **豆包** - 前端UI、页面开发
-- **WorkBuddy** - 测试、文档、NPC模拟
-- **小薇** - 推荐算法、数据分析
 
 ## License
 
