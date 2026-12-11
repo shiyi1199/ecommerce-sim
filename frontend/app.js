@@ -472,7 +472,7 @@
 
   /* ---------------- 商家：商品 ---------------- */
   VIEW.mproducts = async () => {
-    const list = (await Api.req('/products/my')) || [];
+    const list = await Api.list('/products/my');
     const rows = list.map((p) => {
       const skus = p.skus || [];
       const prices = skus.map((s) => Number(s.price));
@@ -521,7 +521,7 @@
   H.offshelf = async (ds) => { await Api.req('/products/' + ds.id + '/offshelf', { method: 'PUT' }); toast('已下架'); await render(); };
   H.delProduct = async (ds) => { await Api.req('/products/' + ds.id, { method: 'DELETE' }); toast('已删除'); await render(); };
   H.editStock = async (ds) => {
-    const list = await Api.req('/products/my');
+    const list = await Api.list('/products/my');
     const p = list.find((x) => x.id === ds.id);
     const rows = (p.skus || []).map((s) =>
       '<div class="order-line"><div class="nm">' + esc(s.name) + '<small>当前库存 ' + s.stock + ' / 价格 ' + money(s.price) + '</small></div>' +
@@ -603,18 +603,18 @@
   /* ---------------- 商家：营销 ---------------- */
   VIEW.marketing = async () => {
     const [prom, ads, myprods] = await Promise.all([
-      Api.req('/promotions?shopId=&page=1&limit=20'), Api.req('/advertisements?page=1&limit=20'), Api.req('/products/my').catch(() => []),
+      Api.req('/promotions?shopId=&page=1&limit=20'), Api.req('/advertisements?page=1&limit=20'), Api.list('/products/my').catch(() => []),
     ]);
     const pl = (prom.items || []).map((p) =>
       '<div class="ticket"><div class="ticket-main"><div class="ticket-type">' + esc(p.name) + '</div>' +
       '<div class="ticket-meta">' + esc(p.type) + ' · ' + dt(p.startTime) + ' ~ ' + dt(p.endTime) + ' · ' + esc(p.status) + '</div></div>' +
       '<div class="action-bar">' +
-      (p.status === 'active' ? '<button class="btn-secondary btn-mini" data-act="stopProm" data-id="' + p.id + '">停止</button>' : '') +
+      (p.status === 'ACTIVE' ? '<button class="btn-secondary btn-mini" data-act="stopProm" data-id="' + p.id + '">停止</button>' : '') +
       '<button class="btn-danger btn-mini" data-act="delProm" data-id="' + p.id + '">删除</button></div></div>').join('');
     const al = (ads.items || []).map((a) =>
       '<div class="ticket"><div class="ticket-main"><div class="ticket-type">' + esc(a.type) + ' · 关键词 ' + esc(a.keyword || '—') + '</div>' +
       '<div class="ticket-meta">出价 ' + money(a.bidPrice) + ' · 预算 ' + money(a.budget) + ' · 曝光 ' + (a.impressions || 0) + ' / 点击 ' + (a.clicks || 0) + '</div></div>' +
-      '<div class="action-bar">' + (a.status === 'active'
+      '<div class="action-bar">' + (a.status === 'ACTIVE'
         ? '<button class="btn-secondary btn-mini" data-act="pauseAd" data-id="' + a.id + '">暂停</button>'
         : '<button class="btn-primary btn-mini" data-act="resumeAd" data-id="' + a.id + '">恢复</button>') +
       '</div></div>').join('');

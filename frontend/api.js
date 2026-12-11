@@ -32,8 +32,40 @@
       err.status = res.status;
       throw err;
     }
-    return json ? json.data : null;
+    return normalize(json ? json.data : null);
   }
 
-  window.Api = { req, token, setAuth, user, base: API };
+  // 列表响应容错：契约里分页既可能用 items，也可能用 products/shops/orders 等具名数组
+  var LIST_KEYS = ['items', 'products', 'shops', 'orders', 'categories', 'reviews', 'transactions', 'promotions', 'advertisements', 'users', 'addresses', 'skus', 'list', 'rows'];
+  function normalize(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+    if (Array.isArray(data.items)) return data;
+    for (var i = 0; i < LIST_KEYS.length; i++) {
+      var k = LIST_KEYS[i];
+      if (Array.isArray(data[k])) { data.items = data[k]; break; }
+    }
+    if (!data.total && typeof data.count === 'number') data.total = data.count;
+    upStatus(data);
+    return data;
+  }
+
+  // 状态枚举大小写容错：契约文档写小写、后端实现用大写，统一转大写比较
+  function upStatus(v) {
+    if (!v || typeof v !== 'object') return;
+    if (Array.isArray(v)) { v.forEach(upStatus); return; }
+    if (typeof v.status === 'string') v.status = v.status.toUpperCase();
+    ['items', 'order', 'shop', 'product', 'user', 'data'].forEach(function (k) {
+      if (v[k]) upStatus(v[k]);
+    });
+  }
+
+  // 取数组：兼容 data 是数组、data.items、或具名数组
+  async function list(path, options) {
+    var d = await req(path, options);
+    if (Array.isArray(d)) return d;
+    if (d && Array.isArray(d.items)) return d.items;
+    return [];
+  }
+
+  window.Api = { req, list, token, setAuth, user, base: API };
 })();
