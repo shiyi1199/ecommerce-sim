@@ -34,3 +34,23 @@
 - 分页：`{ items, total, page, limit }`
 - 订单 8 状态大写：`PENDING_PAYMENT / PAID / SHIPPED / RECEIVED / COMPLETED / CANCELLED / REFUNDING / REFUNDED`
 - 金额两位小数，时间 ISO 8601，ID 为 UUID
+
+## 接口连通性自检
+
+```
+node frontend/scripts/smoke.mjs http://127.0.0.1:3000
+```
+
+用 `buyer1`、`merchant1`、`admin` 三个账号登录，把 14 个视图用到的 21 个接口全打一遍，逐条输出 OK / FAIL，有失败则退出码为 1。后端换版本后先跑这个再开页面。
+
+## 对接兼容（已在前端做掉，后端不必迁就）
+
+- 分页：优先读 `data.items`；若返回的是具名数组（`data.products / shops / orders / categories / reviews / transactions / promotions / advertisements / users / addresses`），`api.js` 会自动补一个 `items` 别名，页面照常渲染。
+- 状态枚举：页面统一按大写比较；后端返回小写也会自动转大写，不会出现「状态显示成英文/按钮不出现」。
+
+## 待后端确认
+
+- `PUT /api/orders/:id/refund/approve`、`PUT /api/orders/:id/refund/reject`：商家处理退款的接口，契约文档里没有，前端已按这两个路径调用。
+- 店铺审核入参：前端传 `{ approved: true|false }`，契约写的是 `{ status, reason? }`，需要统一。
+- 暂停店铺：前端不传 `reason`，契约里是必填，建议改成可选。
+
