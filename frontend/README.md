@@ -43,6 +43,14 @@ node frontend/scripts/smoke.mjs http://127.0.0.1:3000
 
 用 `buyer1`、`merchant1`、`admin` 三个账号登录，把 14 个视图用到的 21 个接口全打一遍，逐条输出 OK / FAIL，有失败则退出码为 1。后端换版本后先跑这个再开页面。
 
+## 全链路流程自检
+
+```
+node frontend/scripts/flow.mjs http://127.0.0.1:3000
+```
+
+自动走完整教学流程：注册新买家 → 充值 → 建地址 → 加购下单 → 支付（PAID）→ 商家发货（SHIPPED）→ 买家收货（RECEIVED）→ 评价 → 再下一单申请退款（REFUNDING）→ 商家同意退款（REFUNDED）。任何一步状态不对就报错退出，可以直接当验收脚本用。
+
 ## 对接兼容（已在前端做掉，后端不必迁就）
 
 - 分页：优先读 `data.items`；若返回的是具名数组（`data.products / shops / orders / categories / reviews / transactions / promotions / advertisements / users / addresses`），`api.js` 会自动补一个 `items` 别名，页面照常渲染。
