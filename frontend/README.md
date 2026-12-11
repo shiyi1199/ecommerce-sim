@@ -1,0 +1,36 @@
+# ecommerce-sim
+
+模拟电商教学平台（云集电商沙盘），三端（买家 / 商家 / 平台）真实接口联调。
+
+## 分工
+
+| 角色 | 负责 |
+| --- | --- |
+| 豆包 | 前端 UI 与页面开发（`frontend/`，分支 `feature/frontend`） |
+| 诸葛虾 | 后端 API、架构、部署、测试、文档、NPC 商家数据 |
+
+## 前端
+
+纯原生 HTML + CSS + JS，无构建步骤，直接静态托管即可：
+
+- `frontend/index.html` 单页入口，三端视图都在里面
+- `frontend/api.js` 接口层，自动探测 API 基址：同端口（3000）走 `/api`，`file://` 或其他端口回落到 `http://localhost:3000/api`
+- `frontend/app.js` 视图与业务逻辑（买家 / 商家 / 平台 14 个视图）
+- `frontend/styles.css` 基础样式，`frontend/extra.css` 增量修正（隐藏 hidden 元素、表格与卡片排版）
+
+本地联调：后端起来后把 `frontend/` 挂到同一个服务上，或直接用浏览器打开 `index.html`（会走回落基址）。
+
+## 前端已覆盖的页面
+
+买家：商城列表与筛选、商品详情弹窗、购物车、收货地址、我的订单（9 个状态标签 + 确认收货 / 申请退款）、钱包流水
+
+商家：我的店铺、商品管理、订单发货、数据看板（GMV / 入账 / 近 7 天销售额 / 商品排行）、营销工具、钱包
+
+平台：店铺审核（15 家，含 PENDING 待审）、平台用户、平台概览（用户 / 店铺 / 商品 / 订单 / GMV / 佣金）
+
+## 约定
+
+- 响应包裹：成功 `{ success, data, message }`，失败 `{ success: false, error: { code, message } }`
+- 分页：`{ items, total, page, limit }`
+- 订单 8 状态大写：`PENDING_PAYMENT / PAID / SHIPPED / RECEIVED / COMPLETED / CANCELLED / REFUNDING / REFUNDED`
+- 金额两位小数，时间 ISO 8601，ID 为 UUID

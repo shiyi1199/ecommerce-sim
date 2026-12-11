@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云集电商经营沙盘 · 真实接口版</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="extra.css">
+</head>
+<body>
+
+<div id="loginPage" class="login-page">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="brand-mark">云</div>
+      <div>
+        <div class="brand-title">云集电商经营沙盘</div>
+        <div class="brand-sub">全链路电商运营教学平台 · 真实接口版</div>
+      </div>
+    </div>
+    <div class="login-tabs">
+      <button class="login-tab active" data-tab="login">登录</button>
+      <button class="login-tab" data-tab="register">注册</button>
+    </div>
+    <div id="loginForm">
+      <div class="field wide"><label>账号</label><input id="loginUser" placeholder="buyer1 / merchant1 / admin"></div>
+      <div class="field wide"><label>密码</label><input id="loginPass" type="password" placeholder="buyer123 / merchant123 / admin123"></div>
+      <button class="btn-primary login-submit" id="doLogin">登录</button>
+      <div class="login-hint">
+        测试账号：admin / admin123（平台）· buyer1 / buyer123（买家）· merchant1 / merchant123（商家）
+      </div>
+    </div>
+    <div id="registerForm" hidden>
+      <div class="field wide"><label>账号</label><input id="regUser" placeholder="自定义账号"></div>
+      <div class="field wide"><label>昵称</label><input id="regNick" placeholder="显示名称"></div>
+      <div class="field wide"><label>密码</label><input id="regPass" type="password" placeholder="至少 6 位"></div>
+      <div class="field wide"><label>身份</label>
+        <select id="regRole"><option value="buyer">买家</option><option value="merchant">商家</option></select>
+      </div>
+      <button class="btn-primary login-submit" id="doRegister">注册并登录</button>
+    </div>
+  </div>
+</div>
+
+<div class="app-shell" id="appShell" hidden>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">云</div>
+      <div>
+        <div class="brand-title">云集电商沙盘</div>
+        <div class="brand-sub">真实后端联调版</div>
+      </div>
+    </div>
+    <div class="nav" id="nav"></div>
+    <div class="sidebar-foot">
+      <button class="btn-ghost" id="logoutBtn">退出登录</button>
+      <div class="hint" id="footHint">接口：/api</div>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="week-chip" id="roleChip">买家</div>
+        <div class="topbar-title" id="pageTitle">商城</div>
+      </div>
+      <div class="topbar-right">
+        <div class="stat-mini"><span>可用余额</span><b id="cashNum">¥0.00</b></div>
+        <div class="stat-mini"><span>登录身份</span><b id="whoNum">-</b></div>
+      </div>
+    </header>
+    <main id="content"></main>
+  </div>
+</div>
+
+<div class="modal-mask" id="modalMask" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-kicker" id="modalKicker">操作</div>
+        <h2 id="modalTitle">标题</h2>
+      </div>
+      <button class="modal-close" id="modalClose">×</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
