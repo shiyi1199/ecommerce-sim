@@ -1,7 +1,7 @@
 # 模拟电商平台 - 接口契约文档
 
-> 版本: v1.0  
-> 更新时间: 2026-12-09  
+> 版本: v1.1  
+> 更新时间: 2026-12-11  
 > 维护人: 诸葛虾
 
 ---
@@ -9,36 +9,33 @@
 ## 一、技术栈
 
 ### 前端（豆包负责）
-- **框架**: React 18 + TypeScript
-- **构建工具**: Vite
-- **UI组件库**: Ant Design 5.x
-- **状态管理**: Zustand
-- **HTTP请求**: Axios
-- **路由**: React Router v6
+- **现状**: 纯 HTML + CSS + JavaScript 单页应用（无构建链）
+- **文件**: `frontend/index.html` / `styles.css` / `extra.css` / `api.js` / `app.js`
+- **HTTP请求**: 原生 fetch（封装在 `api.js`）
+- **部署**: 静态文件，可用 Live Server 或直接打开
 
 ### 后端（诸葛虾负责）
 - **框架**: Node.js + Express + TypeScript
 - **数据库**: MySQL 8.0
-- **缓存**: Redis
 - **ORM**: Prisma
 - **认证**: JWT
 
-### 目录结构（前端）
+### 目录结构
 ```
-ecommerce-frontend/
-├── src/
-│   ├── api/           # API 请求封装
-│   ├── components/    # 通用组件
-│   ├── hooks/         # 自定义 Hooks
-│   ├── mock/          # Mock 数据
-│   ├── pages/         # 页面组件
-│   │   ├── merchant/  # 商家后台页面
-│   │   ├── buyer/     # 买家端页面
-│   │   └── admin/     # 管理员页面
-│   ├── stores/        # 状态管理
-│   ├── types/         # TypeScript 类型定义
-│   └── utils/         # 工具函数
-├── public/
+ecommerce-sim/
+├── frontend/          # 前端（纯 HTML+JS）
+│   ├── index.html
+│   ├── styles.css
+│   ├── extra.css
+│   ├── api.js
+│   └── app.js
+├── src/               # 后端源码
+│   ├── index.ts
+│   ├── middleware/
+│   ├── routes/
+│   └── utils/
+├── prisma/            # 数据库 Schema
+├── docs/              # 文档
 └── package.json
 ```
 
@@ -74,7 +71,7 @@ interface Shop {
   category: string;        // 主营类目
   description: string;     // 店铺简介
   deposit: number;         // 保证金
-  status: 'pending' | 'active' | 'suspended' | 'closed';  // 状态
+  status: 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'CLOSED';  // 状态
   dsrScore: {              // DSR评分
     description: number;   // 描述相符
     service: number;       // 服务态度
@@ -100,7 +97,7 @@ interface Product {
   detailImages: string[];  // 详情图URL数组
   description: string;     // 商品描述（富文本）
   skus: ProductSKU[];      // SKU列表
-  status: 'draft' | 'pending' | 'active' | 'offshelf';  // 状态
+  status: 'DRAFT' | 'PENDING' | 'ACTIVE' | 'OFFSHELF';  // 状态
   salesCount: number;      // 销量
   viewCount: number;       // 浏览量
   createdAt: Date;
@@ -168,14 +165,14 @@ interface OrderItem {
 }
 
 type OrderStatus = 
-  | 'pending_pay'      // 待支付
-  | 'paid'             // 已支付/待发货
-  | 'shipped'          // 已发货
-  | 'received'         // 已收货
-  | 'completed'        // 已完成
-  | 'cancelled'        // 已取消
-  | 'refunding'        // 退款中
-  | 'refunded';        // 已退款
+  | 'PENDING_PAYMENT'  // 待支付
+  | 'PAID'             // 已支付/待发货
+  | 'SHIPPED'          // 已发货
+  | 'RECEIVED'         // 已收货
+  | 'COMPLETED'        // 已完成
+  | 'CANCELLED'        // 已取消
+  | 'REFUNDING'        // 退款中
+  | 'REFUNDED';        // 已退款
 
 interface Address {
   name: string;          // 收货人
@@ -303,7 +300,7 @@ interface Transaction {
 | GET | `/api/shops/:id` | 获取店铺详情 | - | `{shop}` |
 | PUT | `/api/shops/:id` | 更新店铺信息 | `{name, logo, banner, description}` | `{shop}` |
 | GET | `/api/shops/my` | 获取我的店铺 | - | `{shop}` |
-| GET | `/api/shops` | 店铺列表 | `?page&limit&category` | `{shops, total}` |
+| GET | `/api/shops` | 店铺列表 | `?page&limit&category` | `{items, total, page, limit}` |
 
 ### 3.3 商品模块 `/api/products`
 
@@ -313,10 +310,10 @@ interface Transaction {
 | GET | `/api/products/:id` | 获取商品详情 | - | `{product}` |
 | PUT | `/api/products/:id` | 更新商品 | `Partial<Product>` | `{product}` |
 | DELETE | `/api/products/:id` | 删除商品 | - | `{success}` |
-| GET | `/api/products` | 商品列表 | `?shopId&category&keyword&page&limit&sort` | `{products, total}` |
+| GET | `/api/products` | 商品列表 | `?shopId&category&keyword&page&limit&sort` | `{items, total, page, limit}` |
 | PUT | `/api/products/:id/onshelf` | 上架商品 | - | `{product}` |
 | PUT | `/api/products/:id/offshelf` | 下架商品 | - | `{product}` |
-| GET | `/api/products/my` | 我的商品列表 | `?status&page&limit` | `{products, total}` |
+| GET | `/api/products/my` | 我的商品列表 | `?status&page&limit` | `{items, total, page, limit}` |
 
 ### 3.4 SKU模块 `/api/products/:productId/skus`
 
@@ -330,7 +327,7 @@ interface Transaction {
 
 | 方法 | 路径 | 说明 | 入参 | 返回 |
 |------|------|------|------|------|
-| GET | `/api/categories` | 获取类目树 | `?parentId` | `{categories}` |
+| GET | `/api/categories` | 获取类目树 | `?parentId` | `{items}` |
 | GET | `/api/categories/:id` | 获取类目详情 | - | `{category}` |
 
 ### 3.6 购物车模块 `/api/cart`
@@ -349,20 +346,22 @@ interface Transaction {
 |------|------|------|------|------|
 | POST | `/api/orders` | 创建订单 | `{items: [{skuId, quantity}], addressId, couponId?}` | `{order}` |
 | GET | `/api/orders/:id` | 获取订单详情 | - | `{order}` |
-| GET | `/api/orders` | 订单列表（买家） | `?status&page&limit` | `{orders, total}` |
-| GET | `/api/orders/merchant` | 订单列表（商家） | `?status&page&limit` | `{orders, total}` |
+| GET | `/api/orders` | 订单列表（买家） | `?status&page&limit` | `{items, total, page, limit}` |
+| GET | `/api/orders/merchant` | 订单列表（商家） | `?status&page&limit` | `{items, total, page, limit}` |
 | PUT | `/api/orders/:id/pay` | 支付订单 | `{paymentMethod}` | `{order}` |
 | PUT | `/api/orders/:id/ship` | 发货 | `{trackingNo, company}` | `{order}` |
 | PUT | `/api/orders/:id/receive` | 确认收货 | - | `{order}` |
 | PUT | `/api/orders/:id/cancel` | 取消订单 | `{reason}` | `{order}` |
 | POST | `/api/orders/:id/refund` | 申请退款 | `{reason, amount?}` | `{order}` |
+| PUT | `/api/orders/:id/refund/approve` | 同意退款（商家） | - | `{order}` |
+| PUT | `/api/orders/:id/refund/reject` | 拒绝退款（商家） | `{reason?}` | `{order}` |
 
 ### 3.8 评价模块 `/api/reviews`
 
 | 方法 | 路径 | 说明 | 入参 | 返回 |
 |------|------|------|------|------|
 | POST | `/api/reviews` | 创建评价 | `{orderId, productId, rating, content, images}` | `{review}` |
-| GET | `/api/reviews` | 评价列表 | `?productId&shopId&page&limit` | `{reviews, total}` |
+| GET | `/api/reviews` | 评价列表 | `?productId&shopId&page&limit` | `{items, total, page, limit}` |
 | PUT | `/api/reviews/:id/reply` | 商家回复 | `{reply}` | `{review}` |
 
 ### 3.9 营销模块 `/api/promotions`
@@ -371,7 +370,7 @@ interface Transaction {
 |------|------|------|------|------|
 | POST | `/api/promotions` | 创建活动 | `Promotion` | `{promotion}` |
 | GET | `/api/promotions/:id` | 获取活动详情 | - | `{promotion}` |
-| GET | `/api/promotions` | 活动列表 | `?shopId&type&status&page&limit` | `{promotions, total}` |
+| GET | `/api/promotions` | 活动列表 | `?shopId&type&status&page&limit` | `{items, total, page, limit}` |
 | PUT | `/api/promotions/:id` | 更新活动 | `Partial<Promotion>` | `{promotion}` |
 | DELETE | `/api/promotions/:id` | 删除活动 | - | `{success}` |
 
@@ -381,7 +380,7 @@ interface Transaction {
 |------|------|------|------|------|
 | POST | `/api/advertisements` | 创建广告 | `Advertisement` | `{advertisement}` |
 | GET | `/api/advertisements/:id` | 获取广告详情 | - | `{advertisement}` |
-| GET | `/api/advertisements` | 广告列表 | `?shopId&type&status&page&limit` | `{advertisements, total}` |
+| GET | `/api/advertisements` | 广告列表 | `?shopId&type&status&page&limit` | `{items, total, page, limit}` |
 | PUT | `/api/advertisements/:id` | 更新广告 | `Partial<Advertisement>` | `{advertisement}` |
 | PUT | `/api/advertisements/:id/pause` | 暂停广告 | - | `{advertisement}` |
 | PUT | `/api/advertisements/:id/resume` | 恢复广告 | - | `{advertisement}` |
@@ -391,7 +390,7 @@ interface Transaction {
 | 方法 | 路径 | 说明 | 入参 | 返回 |
 |------|------|------|------|------|
 | GET | `/api/finance/balance` | 获取余额 | - | `{balance, frozenBalance}` |
-| GET | `/api/finance/transactions` | 交易流水 | `?type&startDate&endDate&page&limit` | `{transactions, total}` |
+| GET | `/api/finance/transactions` | 交易流水 | `?type&startDate&endDate&page&limit` | `{items, total, page, limit}` |
 | POST | `/api/finance/withdraw` | 提现 | `{amount}` | `{transaction}` |
 | POST | `/api/finance/deposit` | 充值（虚拟） | `{amount}` | `{transaction}` |
 | GET | `/api/finance/profit` | 利润统计 | `?startDate&endDate` | `{revenue, cost, profit, profitRate}` |
@@ -403,13 +402,13 @@ interface Transaction {
 | GET | `/api/statistics/dashboard` | 数据大盘 | `?shopId&startDate&endDate` | `{gmv, orders, visitors, conversionRate, ...}` |
 | GET | `/api/statistics/sales` | 销售统计 | `?shopId&groupBy=day/week/month` | `{data}` |
 | GET | `/api/statistics/traffic` | 流量分析 | `?shopId&source` | `{data}` |
-| GET | `/api/statistics/products/ranking` | 商品排行 | `?shopId&sortBy=sales/views/profit` | `{products}` |
+| GET | `/api/statistics/products/ranking` | 商品排行 | `?shopId&sortBy=sales/views/profit` | `{items}` |
 
 ### 3.13 地址模块 `/api/addresses`
 
 | 方法 | 路径 | 说明 | 入参 | 返回 |
 |------|------|------|------|------|
-| GET | `/api/addresses` | 地址列表 | - | `{addresses}` |
+| GET | `/api/addresses` | 地址列表 | - | `{items}` |
 | POST | `/api/addresses` | 新增地址 | `Address` | `{address}` |
 | PUT | `/api/addresses/:id` | 更新地址 | `Partial<Address>` | `{address}` |
 | DELETE | `/api/addresses/:id` | 删除地址 | - | `{success}` |
@@ -419,10 +418,10 @@ interface Transaction {
 
 | 方法 | 路径 | 说明 | 入参 | 返回 |
 |------|------|------|------|------|
-| GET | `/api/admin/shops` | 所有店铺 | `?status&page&limit` | `{shops, total}` |
-| PUT | `/api/admin/shops/:id/audit` | 审核店铺 | `{status, reason?}` | `{shop}` |
-| PUT | `/api/admin/shops/:id/suspend` | 暂停店铺 | `{reason}` | `{shop}` |
-| GET | `/api/admin/users` | 所有用户 | `?role&page&limit` | `{users, total}` |
+| GET | `/api/admin/shops` | 所有店铺 | `?status&page&limit` | `{items, total, page, limit}` |
+| PUT | `/api/admin/shops/:id/audit` | 审核店铺 | `{approved, reason?}` | `{shop}` |
+| PUT | `/api/admin/shops/:id/suspend` | 暂停店铺 | `{reason?}` | `{shop}` |
+| GET | `/api/admin/users` | 所有用户 | `?role&page&limit` | `{items, total, page, limit}` |
 | GET | `/api/admin/statistics` | 平台统计 | `?startDate&endDate` | `{data}` |
 
 ---
@@ -464,6 +463,8 @@ Content-Type: application/json
   }
 }
 ```
+
+**注意**：所有列表接口统一返回 `{items, total, page, limit}` 格式，前端已做兼容处理。
 
 ### 4.3 错误码
 | 错误码 | 说明 |
@@ -581,11 +582,21 @@ order: asc/desc
 1. **ID生成**: 使用 UUID 或雪花算法
 2. **时间格式**: ISO 8601（`2026-12-09T12:00:00Z`）
 3. **金额**: 使用数字类型，单位为元，保留2位小数
-4. **状态枚举**: 使用字符串，不使用数字
+4. **状态枚举**: 使用大写字符串（如 `PAID`、`ACTIVE`、`SHIPPED`），不使用小写或数字
 5. **软删除**: 重要数据使用 `deletedAt` 字段软删除
+6. **分页格式**: 统一使用 `{items, total, page, limit}`，前端已做兼容
 
 ---
 
-## 七、后续更新
+## 七、变更日志
 
-接口如有变更，在此文档中更新版本号并标注变更内容。
+### v1.1 (2026-12-11)
+- 技术栈更新：前端改为纯 HTML+JS（无构建链）
+- 分页格式统一：所有列表接口返回 `{items, total, page, limit}`
+- 状态枚举统一：改为大写（`PAID`/`ACTIVE`/`SHIPPED` 等）
+- 新增接口：`PUT /orders/:id/refund/approve` 和 `PUT /orders/:id/refund/reject`
+- 店铺审核：传参改为 `{approved, reason?}`
+- 暂停店铺：`reason` 改为可选
+
+### v1.0 (2026-12-09)
+- 初始版本
