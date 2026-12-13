@@ -189,6 +189,9 @@ router.get('/state', authMiddleware, async (req: AuthRequest, res) => {
       })
       .slice(0, 8);
 
+    const board = await weekBoard();
+    const myWeek = myShop ? board.classShops.find((s) => s.shopId === myShop.id) || board.shops.find((s) => s.shopId === myShop.id) : null;
+
     successResponse(res, {
       day: state.day,
       simDate: state.simDate.toISOString().slice(0, 10),
@@ -207,6 +210,18 @@ router.get('/state', authMiddleware, async (req: AuthRequest, res) => {
         stock: p.skus.reduce((a: number, s: any) => a + s.stock, 0),
       })),
       categoryAvg,
+      weekInfo: {
+        week: board.week,
+        totalWeeks: board.totalWeeks,
+        startDay: board.startDay,
+        endDay: board.endDay,
+        marketGmv: board.marketGmv,
+        classCount: board.classShops.length,
+        complete: board.endDay - board.startDay + 1 >= 7,
+        my: myWeek
+          ? { revenue: myWeek.revenue, units: myWeek.units, rank: myWeek.rank, classRank: (myWeek as any).classRank || null }
+          : null,
+      },
     });
   } catch (error) {
     console.error('读取沙盘状态失败:', error);
@@ -214,10 +229,10 @@ router.get('/state', authMiddleware, async (req: AuthRequest, res) => {
   }
 });
 
-/** 推进仿真：?days=1 或 7 */
-router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
-  try {
-    const step = clamp(Number(req.body?.days ?? req.query.days ?? 1), 1, 14);
+/** 推进 step 天，返回每天的快照（供 tick / class-tick 复用） */
+async function advanceDays(raw: unknown) {
+  const step = clamp(Number(raw ?? 1), 1, 14);
+  {
     const state = await ensureState();
 
     const shops = await prisma.shop.findMany({ where: { status: 'ACTIVE' }, include: { owner: { select: { username: true } } } });
@@ -226,7 +241,7 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
       include: { skus: true, shop: true },
     });
 
-    if (!products.length) return errorResponse(res, 'NOT_FOUND', '没有在售商品，无法推演', 400);
+    if (!products.length) throw new Error('没有在售商品，无法推演');
 
     const cats = Array.from(new Set(products.map((p) => p.categoryId)));
     const npcShops = shops.filter((s) => /^npc/i.test(s.owner?.username || ''));
@@ -355,9 +370,127 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
 
     await prisma.simState.update({ where: { id: 1 }, data: { day, simDate, ticks: { increment: 1 } } });
 
-    successResponse(res, { day, simDate: simDate.toISOString().slice(0, 10), advanced: step, days: created });
-  } catch (error) {
+    return { day, simDate: simDate.toISOString().slice(0, 10), advanced: step, days: created };
+  }
+}
+
+/** 周榜：按每 7 天一个窗口聚合各班学生店的营收 */
+async function weekBoard(weekNo?: number) {
+  const rows = await prisma.simDay.findMany({ orderBy: { day: 'asc' } });
+  if (!rows.length) {
+    return { week: 0, totalWeeks: 0, startDay: 0, endDay: 0, marketGmv: 0, marketOrders: 0, shops: [] as any[] };
+  }
+  const shops = await prisma.shop.findMany({ include: { owner: { select: { username: true, nickname: true } } } });
+  const ownerById = new Map(shops.map((s) => [s.id, s.owner]));
+  const totalWeeks = Math.ceil(rows[rows.length - 1].day / 7);
+  const week = clamp(Number(weekNo || totalWeeks), 1, totalWeeks);
+  const startDay = (week - 1) * 7 + 1;
+  const endDay = week * 7;
+
+  const agg = new Map<string, { revenue: number; units: number; prices: number[]; name: string }>();
+  let marketGmv = 0;
+  let marketOrders = 0;
+  for (const row of rows) {
+    if (row.day < startDay || row.day > endDay) continue;
+    const p = JSON.parse(row.payload);
+    marketGmv = round2(marketGmv + (p.marketGmv || 0));
+    marketOrders += p.marketOrders || 0;
+    for (const s of p.shops || []) {
+      const cur = agg.get(s.shopId) || { revenue: 0, units: 0, prices: [], name: s.name };
+      cur.revenue = round2(cur.revenue + s.revenue);
+      cur.units += s.units;
+      cur.prices.push(s.avgPrice);
+      cur.name = s.name;
+      agg.set(s.shopId, cur);
+    }
+  }
+
+  const list = Array.from(agg.entries())
+    .map(([shopId, v]) => {
+      const owner = ownerById.get(shopId);
+      const username = owner?.username || '';
+      return {
+        shopId,
+        name: v.name,
+        owner: username,
+        nickname: owner?.nickname || '',
+        isNpc: /^npc/i.test(username),
+        revenue: v.revenue,
+        units: v.units,
+        avgPrice: v.prices.length ? round2(v.prices.reduce((a, b) => a + b, 0) / v.prices.length) : 0,
+      };
+    })
+    .sort((a, b) => b.revenue - a.revenue);
+
+  const shopsRanked = list.map((s, i) => ({ ...s, rank: i + 1 }));
+  const classRanked = shopsRanked.filter((s) => !s.isNpc).map((s, i) => ({ ...s, classRank: i + 1 }));
+
+  return {
+    week,
+    totalWeeks,
+    startDay,
+    endDay: Math.min(endDay, rows[rows.length - 1].day),
+    marketGmv,
+    marketOrders,
+    shops: shopsRanked,
+    classShops: classRanked,
+  };
+}
+
+/** 推进仿真：?days=1 或 7 */
+router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const r = await advanceDays(req.body?.days ?? req.query.days ?? 1);
+    successResponse(res, r);
+  } catch (error: any) {
     console.error('推进沙盘失败:', error);
+    if (String(error?.message || '').includes('没有在售商品')) return errorResponse(res, 'NOT_FOUND', '没有在售商品，无法推演', 400);
+    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
+  }
+});
+
+/** 教师端：一键把整个班推进 N 天（管理员） */
+router.post('/class-tick', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    if (String(req.user!.role).toLowerCase() !== 'admin') return errorResponse(res, 'FORBIDDEN', '只有教师端可以一键推进全班', 403);
+    const r = await advanceDays(req.body?.days ?? 1);
+    const board = await weekBoard();
+    successResponse(res, {
+      ...r,
+      week: board.week,
+      totalWeeks: board.totalWeeks,
+      classShops: board.classShops,
+      classCount: board.classShops.length,
+    });
+  } catch (error: any) {
+    console.error('班级推进失败:', error);
+    if (String(error?.message || '').includes('没有在售商品')) return errorResponse(res, 'NOT_FOUND', '没有在售商品，无法推演', 400);
+    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
+  }
+});
+
+/** 周榜：默认最近一周，?week=1 */
+router.get('/week', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const board = await weekBoard(Number(req.query.week) || undefined);
+    const myShop = await prisma.shop.findUnique({ where: { ownerId: req.user!.id } });
+    let mine = null;
+    if (myShop) {
+      const prev = board.week > 1 ? await weekBoard(board.week - 1) : null;
+      const comparable = !!prev && board.endDay - board.startDay + 1 === 7 && prev.endDay - prev.startDay + 1 === 7;
+      const cur = board.classShops.find((s) => s.shopId === myShop.id) || board.shops.find((s) => s.shopId === myShop.id);
+      const prevRow = prev ? prev.shops.find((s) => s.shopId === myShop.id) : null;
+      if (cur) {
+        mine = {
+          ...cur,
+          deltaRevenue: comparable && prevRow ? round2(cur.revenue - prevRow.revenue) : null,
+          deltaRank: comparable && prevRow ? prevRow.rank - cur.rank : null,
+        };
+      }
+    }
+    successResponse(res, { ...board, my: mine });
+  } catch (error) {
+    console.error('读取周榜失败:', error);
     errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
   }
 });

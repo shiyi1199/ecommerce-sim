@@ -67,10 +67,14 @@ for (const p of [
   '/promotions?shopId=&page=1&limit=20',
   '/advertisements?page=1&limit=20',
   '/simulate/state?days=14',
+  '/simulate/week',
 ]) rec('merchant', p, await call(p, {}, merchant));
 
 // 沙盘推进（推 1 天，验证写接口）
 rec('merchant', '/simulate/tick', await call('/simulate/tick', { method: 'POST', body: { days: 1 } }, merchant));
+// 教师端一键推进（仅校验权限：商家应被拒，管理员应通过）
+const ctDenied = await call('/simulate/class-tick', { method: 'POST', body: { days: 1 } }, merchant);
+rec('merchant', '/simulate/class-tick (应 403)', { ok: ctDenied.status === 403, status: ctDenied.status }, ctDenied.status === 403 ? '按预期拒绝' : '未拒绝，权限有漏洞');
 
 // 平台端
 for (const p of ['/admin/shops', '/admin/users', '/admin/statistics']) rec('admin', p, await call(p, {}, admin));

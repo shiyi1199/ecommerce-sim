@@ -70,6 +70,10 @@ node frontend/scripts/flow.mjs http://127.0.0.1:3000
 - `GET  /api/simulate/state?days=14` → 当前天数、市场日 GMV、店铺排名、我的走势、类目价格带、我的商品
 - `POST /api/simulate/tick {days:1|7}` → 推进 N 天：NPC 与我的店一起按「成本×(1+毛利) 与竞品均价 72/28 加权」重新定价，按季节/大促系数与价格弹性产生需求，库存不足丢单，库存≤10 自动补 40
 - `POST /api/simulate/reset` → 清空 SimDay 快照并把时钟归零（不动商品数据）
+- `GET  /api/simulate/week?week=N` → 周榜：按每 7 天一个窗口聚合各店营收，`classShops` 只统计学生店（排除 `npc*` 账号），并给出本人与上周的营收/排名差
+- `POST /api/simulate/class-tick {days:1}` → 教师端一键推进全班（仅 `admin`），返回推进结果与当前周班级榜
+
+每日还会掷市场事件：全站大促 ×1.55 / 品类日（单类目 ×1.8）/ 价格战（单类目价格 ×0.92）/ 平台补贴 ×1.18，叠加日历节点大促（11-11、6-18 等）；同类型事件 3 天内不重复。NPC 商家每天 35% 概率上新一件商品，`state.feed` 会把这几天的事件与上新一起返回。
 
 数据模型：`sim_state`（单行，day/simDate/ticks）与 `sim_days`（每天一条 JSON 快照）。改完 schema 需要 `npx prisma db push`。
 

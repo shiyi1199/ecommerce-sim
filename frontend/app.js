@@ -630,9 +630,23 @@
     return '<div class="action-bar">' +
       '<button class="btn-primary btn-mini" data-act="simTick" data-days="1">推进 1 天</button>' +
       '<button class="btn-primary btn-mini" data-act="simTick" data-days="7">推进 1 周</button>' +
+      (isAdmin ? '<button class="btn-primary btn-mini" data-act="classTick">一键推进全班</button>' : '') +
       '<button class="btn-secondary btn-mini" data-act="simReset">重置时钟</button>' +
       (isAdmin ? '' : '<button class="btn-secondary btn-mini" data-act="go" data-view="mproducts">去改价</button>') +
       '</div>';
+  }
+
+  function myWeekCard(info) {
+    if (!info || !info.week) return '';
+    const my = info.my;
+    const cmp = my && my.classRank ? (my.classRank === 1 ? '<span class="tag on">班级第一</span>' : '<span class="tag warn">班级第 ' + my.classRank + '</span>') : '<span class="tag off">暂无数据</span>';
+    return '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">本周战绩 · 第 ' + info.week + ' 周' + (info.complete ? '' : '（进行中）') + '</div>' +
+      '<span class="card-sub">第 ' + info.startDay + '–' + info.endDay + ' 天 · 全市场 ' + money(info.marketGmv) + '</span></div>' +
+      '<div class="grid grid-3">' +
+      '<div class="kpi"><div class="kpi-label">本周营收</div><div class="kpi-value coin">' + money(my ? my.revenue : 0) + '</div><div class="kpi-foot">成交 ' + (my ? my.units : 0) + ' 件</div></div>' +
+      '<div class="kpi"><div class="kpi-label">全市场排名</div><div class="kpi-value">' + (my && my.rank ? my.rank : '—') + '</div><div class="kpi-foot">共 15 家店</div></div>' +
+      '<div class="kpi"><div class="kpi-label">班级排名</div><div class="kpi-value">' + (my && my.classRank ? my.classRank : '—') + ' / ' + info.classCount + '</div><div class="kpi-foot">' + cmp + '</div></div>' +
+      '</div></div>';
   }
 
   function eventFeed(feed) {
@@ -672,6 +686,7 @@
       (empty ? '<div class="empty">推进后出现走势</div>' : simBars(d.history, 'marketGmv', 'date')) + '</div></div>' +
       '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">竞品排名（最近一天）</div></div>' +
       (d.rank.length ? rankTable(d.rank) : '<div class="empty">暂无数据</div>') + '</div>' +
+      myWeekCard(d.weekInfo) +
       '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">市场事件</div>' +
       '<span class="card-sub">最近 5 天 · 大促 / 品类日 / 价格战 / NPC 上新</span></div>' +
       eventFeed(d.feed) + '</div>' +
@@ -707,11 +722,26 @@
     await render();
   };
 
+  H.classTick = async () => {
+    const r = await Api.req('/simulate/class-tick', { method: 'POST', body: { days: 1 } });
+    const top = (r.classShops || [])[0];
+    toast('全班已推进到第 ' + r.day + ' 天 · 第 ' + r.week + ' 周｜' + (top ? '暂列第一 ' + top.name + ' ' + money(top.revenue) : '暂无学生数据'));
+    await render();
+  };
+
   /* ---------------- 平台：市场沙盘 ---------------- */
   VIEW.asim = async () => {
-    const d = await Api.req('/simulate/state?days=21');
+    const [d, wk] = await Promise.all([Api.req('/simulate/state?days=21'), Api.req('/simulate/week').catch(() => null)]);
     const empty = !d.history.length;
     const total = d.rank.reduce((a, b) => a + b.revenue, 0);
+    const classRows = wk && wk.classShops ? wk.classShops : [];
+    const classTable = classRows.length
+      ? '<table><thead><tr><th>班级排名</th><th>店铺 / 学生</th><th>本周营收</th><th>成交件</th><th>均价</th></tr></thead><tbody>' +
+        classRows.map((s) => '<tr><td>' + s.classRank + '</td><td class="product-name">' + esc(s.name) +
+          '<br><span class="card-sub">' + esc(s.nickname || s.owner || '—') + '</span></td>' +
+          '<td>' + money(s.revenue) + '</td><td>' + s.units + '</td><td>' + money(s.avgPrice) + '</td></tr>').join('') +
+        '</tbody></table>'
+      : '<div class="empty">还没有学生店参与推演</div>';
     return '<div class="page-head"><div><h1>市场沙盘</h1><p>第 ' + d.day + ' 天 · ' + esc(d.simDate) +
       '（季节系数 ' + d.market.seasonFactor + ' / 大促系数 ' + d.market.promoFactor + '）</p></div>' + simToolbar(true) + '</div>' +
       '<div class="grid grid-4" style="margin-bottom:16px">' +
@@ -721,6 +751,9 @@
       '<div class="kpi"><div class="kpi-label">累计推演</div><div class="kpi-value">' + d.ticks + ' 次</div><div class="kpi-foot">' + d.history.length + ' 天快照</div></div></div>' +
       '<div class="card"><div class="card-head"><div class="card-title">市场日 GMV 走势</div></div>' +
       (empty ? '<div class="empty">推进后出现走势</div>' : simBars(d.history, 'marketGmv', 'date')) + '</div>' +
+      '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">班级周榜' +
+      (wk && wk.week ? ' · 第 ' + wk.week + ' 周（第 ' + wk.startDay + '–' + wk.endDay + ' 天）' : '') + '</div>' +
+      '<span class="card-sub">只统计学生店，NPC 不计入排名</span></div>' + classTable + '</div>' +
       '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">店铺营收榜（最近一天）</div></div>' +
       (d.rank.length ? rankTable(d.rank) : '<div class="empty">暂无数据</div>') + '</div>' +
       '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">市场事件</div>' +
