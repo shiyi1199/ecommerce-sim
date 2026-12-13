@@ -635,6 +635,16 @@
       '</div>';
   }
 
+  function eventFeed(feed) {
+    if (!feed || !feed.length) return '<div class="empty">推进后出现市场事件</div>';
+    const label = { promo: '大促', calendar: '节点', catday: '品类日', pricewar: '价格战', subsidy: '补贴', newProduct: '上新' };
+    const cls = { promo: 'on', calendar: 'on', catday: 'warn', pricewar: 'bad', subsidy: 'on', newProduct: 'off' };
+    return '<div class="tip-list">' + feed.map((e) =>
+      '<div class="tip ' + (e.kind === 'pricewar' ? 'warn' : e.kind === 'newProduct' ? 'info' : 'info') + '">' +
+      '<span class="tag ' + (cls[e.kind] || 'off') + '">' + (label[e.kind] || '事件') + '</span>' +
+      '<div style="margin-left:8px">第 ' + e.day + ' 天 · ' + esc(e.date.slice(5)) + '　' + esc(e.text) + '</div></div>').join('') + '</div>';
+  }
+
   function rankTable(rank) {
     const rows = rank.map((s) =>
       '<tr' + (s.isMine ? ' style="background:#fff6ef"' : '') + '><td>' + s.rank + '</td>' +
@@ -662,6 +672,9 @@
       (empty ? '<div class="empty">推进后出现走势</div>' : simBars(d.history, 'marketGmv', 'date')) + '</div></div>' +
       '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">竞品排名（最近一天）</div></div>' +
       (d.rank.length ? rankTable(d.rank) : '<div class="empty">暂无数据</div>') + '</div>' +
+      '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">市场事件</div>' +
+      '<span class="card-sub">最近 5 天 · 大促 / 品类日 / 价格战 / NPC 上新</span></div>' +
+      eventFeed(d.feed) + '</div>' +
       '<div class="grid grid-2" style="margin-top:16px">' +
       '<div class="card"><div class="card-head"><div class="card-title">类目价格带</div></div>' +
       (d.categoryAvg.length ? '<table><thead><tr><th>类目</th><th>我的均价</th><th>市场均价</th><th>判断</th></tr></thead><tbody>' +
@@ -680,8 +693,12 @@
   H.simTick = async (ds) => {
     const days = Number(ds.days || 1);
     const r = await Api.req('/simulate/tick', { method: 'POST', body: { days } });
-    const last = (r.days || [])[(r.days || []).length - 1];
-    toast('推进 ' + r.advanced + ' 天' + (last ? '，市场 GMV ' + money(last.marketGmv) : ''));
+    const list = r.days || [];
+    const last = list[list.length - 1];
+    const notes = [];
+    if (last && last.events && last.events.length) notes.push(last.events[0].text);
+    if (last && last.newProducts && last.newProducts.length) notes.push(last.newProducts[0].shopName + ' 上新');
+    toast('推进 ' + r.advanced + ' 天' + (last ? '，市场 GMV ' + money(last.marketGmv) : '') + (notes.length ? '｜' + notes.join('；') : ''));
     await render();
   };
   H.simReset = async () => {
@@ -705,7 +722,10 @@
       '<div class="card"><div class="card-head"><div class="card-title">市场日 GMV 走势</div></div>' +
       (empty ? '<div class="empty">推进后出现走势</div>' : simBars(d.history, 'marketGmv', 'date')) + '</div>' +
       '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">店铺营收榜（最近一天）</div></div>' +
-      (d.rank.length ? rankTable(d.rank) : '<div class="empty">暂无数据</div>') + '</div>';
+      (d.rank.length ? rankTable(d.rank) : '<div class="empty">暂无数据</div>') + '</div>' +
+      '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">市场事件</div>' +
+      '<span class="card-sub">最近 5 天 · 大促 / 品类日 / 价格战 / NPC 上新</span></div>' +
+      eventFeed(d.feed) + '</div>';
   };
 
   /* ---------------- 商家：营销 ---------------- */

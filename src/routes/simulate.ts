@@ -6,10 +6,11 @@ import { successResponse, errorResponse } from '../utils/response.js';
 /**
  * 经营沙盘推演
  * 规则（与 scripts/npc-seed.mjs 的 14 天快照同源）：
- *  - 每家店有自己的定价策略（低/中/高毛利），初始由 creditScore 映射声誉
- *  - 商品价格 = 成本×(1+毛利) 与同类竞品均价 72/28 加权，且夹在成本 1.05~2.6 倍之间
- *  - 需求 = 16 × 季节系数 × 大促系数 × 声誉 × 价格弹性 + 噪声
+ *  - 每家店有自己的定价策略（低/中/高毛利），声誉由 creditScore + DSR 映射
+ *  - 商品价格 = 成本×(1+毛利) 与同类竞品均价 72/28 加权，夹在成本 1.05~2.6 倍之间
+ *  - 需求 = 6 × 季节系数 × 大促系数 × 声誉 × 价格弹性（× 事件系数）+ 噪声
  *  - 库存不足会丢单；库存 ≤10 自动补 40
+ *  - 每天有概率发生市场事件：全站大促 / 品类日 / 价格战 / 平台补贴；NPC 有概率上新
  * 学生能施加的动作：在「商品管理」里改价、上下架，推进后用销量/排名看到结果。
  */
 
@@ -19,6 +20,7 @@ const MARGINS = [0.12, 0.28, 0.45];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
 
 function strategyOf(shopId: string) {
   let h = 0;
@@ -31,15 +33,100 @@ function reputationOf(shop: { creditScore: number; dsrDescription: number; dsrSe
   return clamp(0.85 + (dsr - 4.2) * 0.35 + (shop.creditScore - 70) * 0.004, 0.8, 1.35);
 }
 
+const PALETTE: Record<string, [number, number]> = { 服装: [14, 62], 食品: [34, 58], 美妆: [336, 50], 数码: [220, 62], 家居: [150, 40], 运动: [200, 55] };
+function svgTile(text: string, cat: string, seed: number) {
+  const [h0, s0] = PALETTE[cat] || [215, 40];
+  const h = (h0 + ((seed % 5) - 2) * 3 + 360) % 360;
+  const c1 = `hsl(${h} ${s0}% ${58 - (seed % 3) * 6}%)`;
+  const c2 = `hsl(${(h + 18) % 360} ${s0}% ${32 - (seed % 3) * 4}%)`;
+  const s = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="600" height="600" fill="url(#g)"/><circle cx="${520 - (seed % 5) * 40}" cy="${80 + (seed % 4) * 50}" r="150" fill="#ffffff" fill-opacity="0.07"/><text x="300" y="330" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="50" fill="#ffffff" fill-opacity="0.94" text-anchor="middle">${text}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s);
+}
+
 async function ensureState() {
   const exist = await prisma.simState.findUnique({ where: { id: 1 } });
   if (exist) return exist;
   return prisma.simState.create({ data: { id: 1, day: 0, simDate: new Date(), ticks: 0 } });
 }
 
+/** 当日市场事件：促销系数 + 类目系数 + 类目降价压力 */
+type DayEvent = { type: string; text: string };
+function rollEvents(cats: string[], recent: Set<string> = new Set()): { events: DayEvent[]; promoMul: number; catMul: Map<string, number>; catPriceMul: Map<string, number> } {
+  const events: DayEvent[] = [];
+  let promoMul = 1;
+  const catMul = new Map<string, number>();
+  const catPriceMul = new Map<string, number>();
+  const r = Math.random();
+
+  if (r < 0.22) {
+    if (recent.has('promo')) return { events, promoMul, catMul, catPriceMul };
+    promoMul = 1.55;
+    events.push({ type: 'promo', text: '平台大促：全站流量上涨，成交系数 ×1.55' });
+  } else if (r < 0.42) {
+    const cat = pick(cats);
+    catMul.set(cat, 1.8);
+    events.push({ type: 'catday', text: `品类日：${cat}类目流量 ×1.8，其它类目不变` });
+  } else if (r < 0.58) {
+    if (recent.has('pricewar')) return { events, promoMul, catMul, catPriceMul };
+    const cat = pick(cats);
+    catPriceMul.set(cat, 0.92);
+    events.push({ type: 'pricewar', text: `价格战：${cat}类目竞品普遍降价约 8%，跟进才有量` });
+  } else if (r < 0.72) {
+    promoMul = 1.18;
+    events.push({ type: 'subsidy', text: '平台补贴：全站成交系数 ×1.18' });
+  }
+  return { events, promoMul, catMul, catPriceMul };
+}
+
+/** 读最近几天已发生的事件类型，避免大促/价格战连着刷 */
+async function recentEventTypes(days = 3) {
+  const rows = await prisma.simDay.findMany({ orderBy: { day: 'desc' }, take: days });
+  const set = new Set<string>();
+  for (const row of rows) {
+    const p = JSON.parse(row.payload);
+    (p.events || []).forEach((e: any) => set.add(e.type));
+  }
+  return set;
+}
+
+const NEW_PRODUCT_NAMES: Record<string, string[]> = {
+  服装: ['醋酸缎面半裙', '轻薄防风外套', '针织开衫', '直筒牛仔裤', '真丝方领上衣'],
+  食品: ['每日坚果礼盒', '手工牛轧糖', '云南小粒咖啡', '冻干水果脆', '低糖燕麦饼干'],
+  美妆: ['玻尿酸精华水', '持妆粉底液', '氨基酸洁面', '防晒喷雾', '唇釉套装'],
+  数码: ['GaN 快充头', '磁吸无线充', '编织数据线', '蓝牙小音箱', '桌面支架'],
+  家居: ['棉麻收纳筐', '香薰蜡烛', '记忆棉靠垫', '折叠晾衣架', '玻璃冷水壶'],
+  运动: ['速干运动短袖', '跳绳计数器', '瑜伽弹力带', '运动水杯', '护腕'],
+};
+
+async function launchNpcProduct(shop: { id: string; name: string; category: string }, day: number) {
+  const cat = shop.category || '服装';
+  const names = NEW_PRODUCT_NAMES[cat] || NEW_PRODUCT_NAMES.服装;
+  const title = `${shop.name}·${pick(names)}`;
+  const cost = round2(20 + Math.random() * 180);
+  const margin = clamp(strategyOf(shop.id) + (Math.random() - 0.5) * 0.08, 0.08, 0.6);
+  const price = round2(clamp(cost * (1 + margin), cost * 1.05, cost * 2.6));
+  const stock = Math.round(40 + Math.random() * 80);
+
+  const created = await prisma.product.create({
+    data: {
+      shopId: shop.id,
+      title,
+      subtitle: `沙盘第 ${day} 天上新`,
+      categoryId: cat,
+      brand: shop.name.slice(0, 2),
+      mainImages: JSON.stringify([svgTile(title.split('·').pop() || '新品', cat, day + Math.floor(Math.random() * 9))]),
+      description: `${cat}类目新品，NPC 商家在沙盘第 ${day} 天自动上架。`,
+      status: 'ACTIVE',
+      skus: { create: [{ name: '标准款', price, costPrice: cost, stock, specs: JSON.stringify({ 规格: '标准' }) }] },
+    },
+    include: { skus: true },
+  });
+  return { id: created.id, title, shopName: shop.name, price, stock };
+}
+
 export const router = Router();
 
-/** 读取沙盘状态：当前天数、市场排名、我的走势 */
+/** 读取沙盘状态：当前天数、市场排名、我的走势、最近事件 */
 router.get('/state', authMiddleware, async (req: AuthRequest, res) => {
   try {
     const state = await ensureState();
@@ -48,13 +135,22 @@ router.get('/state', authMiddleware, async (req: AuthRequest, res) => {
     simDays.reverse();
 
     const myShop = await prisma.shop.findUnique({ where: { ownerId: req.user!.id } });
-    const shops = await prisma.shop.findMany({ where: { status: 'ACTIVE' } });
+    const shops = await prisma.shop.findMany({ include: { owner: { select: { username: true } } } });
     const nameById = new Map(shops.map((s) => [s.id, s.name]));
 
     const history = simDays.map((d) => {
       const p = JSON.parse(d.payload);
       const mine = myShop ? p.shops.find((s: any) => s.shopId === myShop.id) : null;
-      return { day: d.day, date: d.date, marketGmv: p.marketGmv, marketOrders: p.marketOrders, myRevenue: mine ? mine.revenue : 0, myUnits: mine ? mine.units : 0 };
+      return {
+        day: d.day,
+        date: d.date,
+        marketGmv: p.marketGmv,
+        marketOrders: p.marketOrders,
+        myRevenue: mine ? mine.revenue : 0,
+        myUnits: mine ? mine.units : 0,
+        events: p.events || [],
+        newProducts: p.newProducts || [],
+      };
     });
 
     const latest = simDays.length ? JSON.parse(simDays[simDays.length - 1].payload) : null;
@@ -81,13 +177,28 @@ router.get('/state', authMiddleware, async (req: AuthRequest, res) => {
       return { category: cat, myAvgPrice: avg(mine), marketAvgPrice: avg(others) };
     });
 
+    // 最近 5 天的事件流（含新品）
+    const feed = simDays
+      .slice(-5)
+      .reverse()
+      .flatMap((d) => {
+        const p = JSON.parse(d.payload);
+        const rows = (p.events || []).map((e: any) => ({ day: d.day, date: d.date, kind: e.type, text: e.text }));
+        (p.newProducts || []).forEach((np: any) => rows.push({ day: d.day, date: d.date, kind: 'newProduct', text: `${np.shopName} 上新「${np.title}」¥${np.price}` }));
+        return rows;
+      })
+      .slice(0, 8);
+
     successResponse(res, {
       day: state.day,
       simDate: state.simDate.toISOString().slice(0, 10),
       ticks: state.ticks,
       dayCount: simDays.length,
       history,
-      market: latest ? { gmv: latest.marketGmv, orders: latest.marketOrders, day: latest.day, date: latest.date, seasonFactor: latest.seasonFactor, promoFactor: latest.promoFactor } : { gmv: 0, orders: 0, seasonFactor: 1, promoFactor: 1 },
+      feed,
+      market: latest
+        ? { gmv: latest.marketGmv, orders: latest.marketOrders, day: latest.day, date: latest.date, seasonFactor: latest.seasonFactor, promoFactor: latest.promoFactor }
+        : { gmv: 0, orders: 0, seasonFactor: 1, promoFactor: 1 },
       rank: rankList.map((s: any, i: number) => ({ rank: i + 1, shopId: s.shopId, name: s.name, revenue: s.revenue, units: s.units, avgPrice: s.avgPrice, isMine: !!myShop && s.shopId === myShop.id })),
       myShop: myShop ? { id: myShop.id, name: myShop.name, rank: myRank, totalShops: rankList.length } : null,
       myProducts: myProducts.map((p: any) => ({
@@ -109,13 +220,16 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
     const step = clamp(Number(req.body?.days ?? req.query.days ?? 1), 1, 14);
     const state = await ensureState();
 
-    const shops = await prisma.shop.findMany({ where: { status: 'ACTIVE' } });
+    const shops = await prisma.shop.findMany({ where: { status: 'ACTIVE' }, include: { owner: { select: { username: true } } } });
     const products = await prisma.product.findMany({
       where: { status: 'ACTIVE' },
       include: { skus: true, shop: true },
     });
 
     if (!products.length) return errorResponse(res, 'NOT_FOUND', '没有在售商品，无法推演', 400);
+
+    const cats = Array.from(new Set(products.map((p) => p.categoryId)));
+    const npcShops = shops.filter((s) => /^npc/i.test(s.owner?.username || ''));
 
     const created: any[] = [];
     let day = state.day;
@@ -126,7 +240,29 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
       simDate = new Date(simDate.getTime() + 86400000);
       const month = simDate.getMonth() + 1;
       const season = SEASON[month] ?? 1;
-      const promo = PROMO[`${month}-${simDate.getDate()}`] ?? 1;
+      const calendarPromo = PROMO[`${month}-${simDate.getDate()}`] ?? 1;
+
+      // 市场事件
+      const recent = await recentEventTypes(3);
+      const { events, promoMul, catMul, catPriceMul } = rollEvents(cats, recent);
+      if (calendarPromo > 1.5) {
+        events.push({ type: 'calendar', text: `节点大促：${month} 月 ${simDate.getDate()} 日成交系数 ×${calendarPromo}` });
+      }
+      const promo = calendarPromo * promoMul;
+
+      // NPC 上新（每天最多一个）
+      const newProducts: any[] = [];
+      if (npcShops.length && Math.random() < 0.35) {
+        const shop = pick(npcShops);
+        try {
+          const np = await launchNpcProduct(shop, day);
+          const full = await prisma.product.findUnique({ where: { id: np.id }, include: { skus: true, shop: true } });
+          if (full) products.push(full as any);
+          newProducts.push(np);
+        } catch (e) {
+          console.error('NPC 上新失败:', e);
+        }
+      }
 
       // 竞品均价（按类目）
       const byCat = new Map<string, number[]>();
@@ -145,19 +281,20 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
         const reputation = reputationOf(p.shop);
         const catPrices = (byCat.get(p.categoryId) || []).filter((x) => x > 0);
         const marketAvg = catPrices.length ? catPrices.reduce((a, b) => a + b, 0) / catPrices.length : 0;
+        const pricePressure = catPriceMul.get(p.categoryId) || 1;
+        const demandMul = promo * (catMul.get(p.categoryId) || 1);
 
         for (const sku of p.skus) {
           const cost = sku.costPrice || sku.price * 0.6;
-          const target = cost * (1 + strategy) * 0.72 + (marketAvg || cost * 1.3) * 0.28;
+          const target = (cost * (1 + strategy) * 0.72 + (marketAvg || cost * 1.3) * 0.28) * pricePressure;
           const price = round2(clamp(target, cost * 1.05, cost * 2.6));
 
           const basePrice = cost * 1.28;
           const elasticity = clamp((basePrice / price) ** 1.4, 0.45, 2.2);
-          const base = 6 * season * promo * reputation * elasticity;
+          const base = 6 * season * demandMul * reputation * elasticity;
           const demand = Math.max(0, Math.round(base * (0.75 + Math.random() * 0.6)));
           const sold = Math.min(demand, sku.stock);
           const revenue = round2(sold * price);
-          const lost = demand - sold;
 
           const nextStock = sku.stock - sold <= 10 ? sku.stock - sold + 40 : sku.stock - sold;
 
@@ -179,17 +316,14 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
           agg.units += sold;
           agg.prices.push(price);
           shopAgg.set(p.shopId, agg);
-
-          // 记录丢单，供前端提示
-          if (lost > 0) (p as any).lost = ((p as any).lost || 0) + lost;
         }
       }
 
       const shopRows = Array.from(shopAgg.entries()).map(([shopId, v]) => {
-        const shop = shops.find((x) => x.id === shopId);
+        const shop = shops.find((x) => x.id === shopId) || products.find((p) => p.shopId === shopId)?.shop;
         return {
           shopId,
-          name: shop ? shop.name : shopId,
+          name: shop ? shop.name : '未命名店铺',
           category: shop ? shop.category : '',
           revenue: v.revenue,
           units: v.units,
@@ -206,6 +340,8 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
         promoFactor: round2(promo),
         marketGmv,
         marketOrders,
+        events,
+        newProducts,
         shops: shopRows,
       });
 
@@ -214,12 +350,7 @@ router.post('/tick', authMiddleware, async (req: AuthRequest, res) => {
         create: { day, date: simDate.toISOString().slice(0, 10), payload },
         update: { date: simDate.toISOString().slice(0, 10), payload },
       });
-      created.push({ day, date: row.date, marketGmv, marketOrders });
-    }
-
-    // 店铺累计销量同步
-    for (const p of products) {
-      await prisma.shop.update({ where: { id: p.shopId }, data: { totalSales: { increment: 0 } } }).catch(() => null);
+      created.push({ day, date: row.date, marketGmv, marketOrders, events, newProducts });
     }
 
     await prisma.simState.update({ where: { id: 1 }, data: { day, simDate, ticks: { increment: 1 } } });
