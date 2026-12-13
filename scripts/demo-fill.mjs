@@ -123,6 +123,9 @@ async function main() {
   const usable = products.filter((p) => p.skus.length && p.skus.some((s) => s.stock > 0));
   console.log('可下单商品数：', usable.length);
 
+  const mainShop = await prisma.shop.findFirst({ where: { name: '测试旗舰店' } });
+  const mainProducts = usable.filter((p) => p.shopId === (mainShop && mainShop.id));
+  const otherProducts = usable.filter((p) => p.shopId !== (mainShop && mainShop.id));
   const buyers = [await prisma.user.findUnique({ where: { username: 'buyer1' } }), b2, b3];
   const addrs = [];
   for (const b of buyers) addrs.push(await ensureAddress(b.id, b.nickname));
@@ -133,21 +136,25 @@ async function main() {
   const createdReviews = [];
   for (let d = 13; d >= 0; d -= 1) {
     const day = new Date(today.getTime() - d * DAY);
-    const ordersToday = randInt(3, 7);
+    const ordersToday = randInt(5, 9);
     for (let k = 0; k < ordersToday; k += 1) {
-      const p = pick(usable);
+      const p = (mainProducts.length && rng() < 0.45) ? pick(mainProducts) : pick(otherProducts);
       const sku = p.skus.find((s) => s.stock > 0);
       const qty = randInt(1, 2);
       const total = round2(sku.price * qty);
       const shipping = total >= 88 ? 0 : 10;
       const commission = round2(total * (p.category.commissionRate || 0.05));
-      const createdAt = new Date(day.getTime() + randInt(0, 20) * 3600000);
+      // 不能落到未来：最晚到当前时间前 10 分钟
+      const createdAt = new Date(Math.min(
+        day.getTime() + randInt(0, 20) * 3600000,
+        Date.now() - 10 * 60000,
+      ));
       // 状态分布：越早越接近完成
       let status;
       if (d > 10) status = rng() < 0.8 ? 'COMPLETED' : 'CANCELLED';
       else if (d > 6) status = pick(['COMPLETED', 'RECEIVED', 'REFUNDED', 'CANCELLED']);
       else if (d > 2) status = pick(['RECEIVED', 'SHIPPED', 'PAID', 'REFUNDING']);
-      else status = pick(['PAID', 'SHIPPED', 'PENDING_PAYMENT']);
+      else status = rng() < 0.35 ? 'RECEIVED' : pick(['PAID', 'SHIPPED', 'PENDING_PAYMENT']);
 
       const bidx = randInt(0, 2);
       const buyer = buyers[bidx];
@@ -235,6 +242,18 @@ async function main() {
     await prisma.review.create({ data: r }).catch(() => null);
   }
 
+  // 留两家待审核店铺，方便演示平台审核流程
+  const pendingShops = await prisma.shop.findMany({ where: { OR: [{ name: { contains: '铺11' } }, { name: { contains: '铺12' } }] } });
+  for (const s of pendingShops) {
+    await prisma.shop.update({ where: { id: s.id }, data: { status: 'PENDING' } });
+  }
+
+  // 浏览量补齐：让商品排行有浏览数据
+  const allP = await prisma.product.findMany({ select: { id: true, salesCount: true } });
+  for (const p of allP) {
+    await prisma.product.update({ where: { id: p.id }, data: { viewCount: { increment: p.salesCount * randInt(15, 40) + randInt(30, 160) } } });
+  }
+
   // 汇总
   const [orderCount, gmv, reviewCount, shopCount, productCount, userCount] = await Promise.all([
     prisma.order.count(),
@@ -251,3 +270,6 @@ async function main() {
 }
 
 main().catch(async (e) => { console.error('演示数据生成失败：', e); await prisma.$disconnect(); process.exit(1); });
+
+
+

@@ -106,7 +106,8 @@ router.get('/:id', async (req, res) => {
       data: { viewCount: { increment: 1 } }
     });
 
-    successResponse(res, { product });
+    // 前端契约：详情直接返回商品对象，同时保留 { product } 包装以兼容旧调用
+    successResponse(res, { ...product, product });
   } catch (error) {
     console.error('获取商品详情失败:', error);
     errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);

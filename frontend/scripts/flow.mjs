@@ -32,10 +32,12 @@ await call('/addresses', { method: 'POST', body: { name: '流程收货人', phon
 const addr = arr(await call('/addresses', {}, buyer), 'addresses')[0];
 step('3', '新增收货地址 ' + addr.id.slice(0, 8));
 
-// 选一个在售且有库存的商品
-const products = arr(await call('/products?page=1&limit=50', {}, buyer));
-const target = products.find((p) => (p.skus || []).some((s) => Number(s.stock) > 0 && p.status === 'ACTIVE'));
-if (!target) throw new Error('没有可下单的商品');
+// 选一个在售、有库存、且属于 merchant1 店铺的商品（否则商家看不到这单）
+const merchant = (await call('/auth/login', { method: 'POST', body: { username: 'merchant1', password: 'merchant123' } })).token;
+const myShop = (await call('/shops/my', {}, merchant)).shop || (await call('/shops/my', {}, merchant));
+const products = arr(await call('/products?page=1&limit=100', {}, buyer));
+const target = products.find((p) => p.shopId === myShop.id && (p.skus || []).some((s) => Number(s.stock) > 0 && p.status === 'ACTIVE'));
+if (!target) throw new Error('merchant1 店铺没有可下单的商品');
 const sku = target.skus.find((s) => Number(s.stock) > 0);
 step('4', '选品 ' + target.title + ' / ' + sku.name + ' 库存' + sku.stock);
 
@@ -52,8 +54,7 @@ const paid = await call('/orders/' + order.id, {}, buyer); const po = paid.order
 step('6', '支付后状态 ' + po.status + '（期望 PAID）');
 
 // 商家发货
-const merchant = (await call('/auth/login', { method: 'POST', body: { username: 'merchant1', password: 'merchant123' } })).token;
-const myOrders = arr(await call('/orders/merchant', {}, merchant), 'orders');
+const myOrders = arr(await call('/orders/merchant?page=1&limit=100', {}, merchant), 'orders');
 const hasIt = myOrders.some((o) => o.id === order.id);
 if (!hasIt) throw new Error('商家订单列表里看不到刚才这单');
 await call('/orders/' + order.id + '/ship', { method: 'PUT', body: { company: '顺丰', trackingNo: 'SF' + stamp } }, merchant);
