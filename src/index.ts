@@ -14,6 +14,7 @@ import financeRouter from './routes/finance.js';
 import statisticsRouter from './routes/statistics.js';
 import addressRouter from './routes/address.js';
 import adminRouter from './routes/admin.js';
+import simulateRouter from './routes/simulate.js';
 
 export const prisma = new PrismaClient();
 
@@ -45,6 +46,7 @@ app.use('/api/finance', financeRouter);
 app.use('/api/statistics', statisticsRouter);
 app.use('/api/addresses', addressRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/simulate', simulateRouter);
 
 // 健康检查
 app.get('/health', (req, res) => {
@@ -57,3 +59,4 @@ app.listen(PORT, () => {
 });
 
 export default app;
+

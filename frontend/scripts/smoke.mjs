@@ -66,7 +66,11 @@ for (const p of [
   '/statistics/products/ranking',
   '/promotions?shopId=&page=1&limit=20',
   '/advertisements?page=1&limit=20',
+  '/simulate/state?days=14',
 ]) rec('merchant', p, await call(p, {}, merchant));
+
+// 沙盘推进（推 1 天，验证写接口）
+rec('merchant', '/simulate/tick', await call('/simulate/tick', { method: 'POST', body: { days: 1 } }, merchant));
 
 // 平台端
 for (const p of ['/admin/shops', '/admin/users', '/admin/statistics']) rec('admin', p, await call(p, {}, admin));

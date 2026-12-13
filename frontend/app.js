@@ -56,6 +56,7 @@
       ['mproducts', '商品管理', '品'],
       ['morders', '订单发货', '单'],
       ['stats', '数据看板', '数'],
+      ['sim', '沙盘推演', '盘'],
       ['marketing', '营销工具', '营'],
       ['wallet', '钱包', '钱'],
     ],
@@ -63,6 +64,7 @@
       ['ashops', '店铺审核', '审'],
       ['ausers', '平台用户', '用'],
       ['astats', '平台概览', '览'],
+      ['asim', '市场沙盘', '盘'],
     ],
   };
 
@@ -612,6 +614,98 @@
       '<div class="card"><div class="card-head"><div class="card-title">商品排行</div></div>' +
       (rows ? '<div class="rank-list">' + rows + '</div>' : '<div class="empty">暂无数据</div>') +
       '</div></div>';
+  };
+
+  /* ---------------- 商家：沙盘推演 ---------------- */
+  function simBars(list, key, labelKey) {
+    const max = Math.max.apply(null, list.map((x) => x[key] || 0).concat([1]));
+    return list.map((x) =>
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">' +
+      '<span class="card-sub" style="width:56px">' + esc(String(x[labelKey]).slice(5)) + '</span>' +
+      '<div class="bar" style="flex:1"><i style="width:' + Math.round(((x[key] || 0) / max) * 100) + '%"></i></div>' +
+      '<b style="width:96px;text-align:right">' + money(x[key] || 0) + '</b></div>').join('');
+  }
+
+  function simToolbar(isAdmin) {
+    return '<div class="action-bar">' +
+      '<button class="btn-primary btn-mini" data-act="simTick" data-days="1">推进 1 天</button>' +
+      '<button class="btn-primary btn-mini" data-act="simTick" data-days="7">推进 1 周</button>' +
+      '<button class="btn-secondary btn-mini" data-act="simReset">重置时钟</button>' +
+      (isAdmin ? '' : '<button class="btn-secondary btn-mini" data-act="go" data-view="mproducts">去改价</button>') +
+      '</div>';
+  }
+
+  function rankTable(rank) {
+    const rows = rank.map((s) =>
+      '<tr' + (s.isMine ? ' style="background:#fff6ef"' : '') + '><td>' + s.rank + '</td>' +
+      '<td class="product-name">' + esc(s.name) + (s.isMine ? ' <span class="tag on">我的店</span>' : '') + '</td>' +
+      '<td>' + money(s.revenue) + '</td><td>' + s.units + '</td><td>' + money(s.avgPrice) + '</td></tr>').join('');
+    return '<table><thead><tr><th>排名</th><th>店铺</th><th>日营收</th><th>成交件</th><th>均价</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  VIEW.sim = async () => {
+    const d = await Api.req('/simulate/state?days=14');
+    const empty = !d.history.length;
+    const mine = d.myShop;
+    return '<div class="page-head"><div><h1>沙盘推演</h1><p>第 ' + d.day + ' 天 · ' + esc(d.simDate) +
+      '（季节系数 ' + d.market.seasonFactor + ' / 大促系数 ' + d.market.promoFactor + '）</p></div>' + simToolbar(false) + '</div>' +
+      (empty ? '<div class="tip info"><div class="tip-dot"></div><div>还没开始推演。先到「商品管理」调价，再点「推进 1 天」，市场会按价格弹性给出销量与排名。</div></div>' : '') +
+      '<div class="grid grid-4" style="margin-bottom:16px">' +
+      '<div class="kpi"><div class="kpi-label">市场日 GMV</div><div class="kpi-value coin">' + money(d.market.gmv) + '</div><div class="kpi-foot">成交 ' + (d.market.orders || 0) + ' 件</div></div>' +
+      '<div class="kpi"><div class="kpi-label">我的日营收</div><div class="kpi-value">' + money(empty ? 0 : d.history[d.history.length - 1].myRevenue) + '</div><div class="kpi-foot">最近一天</div></div>' +
+      '<div class="kpi"><div class="kpi-label">我的排名</div><div class="kpi-value">' + (mine && mine.rank ? mine.rank + ' / ' + mine.totalShops : '—') + '</div><div class="kpi-foot">按日营收</div></div>' +
+      '<div class="kpi"><div class="kpi-label">累计推演</div><div class="kpi-value">' + d.ticks + ' 次</div><div class="kpi-foot">共 ' + d.history.length + ' 天快照</div></div></div>' +
+      '<div class="grid grid-2">' +
+      '<div class="card"><div class="card-head"><div class="card-title">我的日营收走势</div></div>' +
+      (empty ? '<div class="empty">推进后出现走势</div>' : simBars(d.history, 'myRevenue', 'date')) + '</div>' +
+      '<div class="card"><div class="card-head"><div class="card-title">市场日 GMV</div></div>' +
+      (empty ? '<div class="empty">推进后出现走势</div>' : simBars(d.history, 'marketGmv', 'date')) + '</div></div>' +
+      '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">竞品排名（最近一天）</div></div>' +
+      (d.rank.length ? rankTable(d.rank) : '<div class="empty">暂无数据</div>') + '</div>' +
+      '<div class="grid grid-2" style="margin-top:16px">' +
+      '<div class="card"><div class="card-head"><div class="card-title">类目价格带</div></div>' +
+      (d.categoryAvg.length ? '<table><thead><tr><th>类目</th><th>我的均价</th><th>市场均价</th><th>判断</th></tr></thead><tbody>' +
+        d.categoryAvg.map((c) => {
+          const diff = c.marketAvgPrice ? (c.myAvgPrice - c.marketAvgPrice) / c.marketAvgPrice : 0;
+          const tag = diff > 0.08 ? '<span class="tag bad">偏高</span>' : diff < -0.08 ? '<span class="tag on">偏低</span>' : '<span class="tag warn">接近</span>';
+          return '<tr><td>' + esc(c.category) + '</td><td>' + money(c.myAvgPrice) + '</td><td>' + money(c.marketAvgPrice) + '</td><td>' + tag + '</td></tr>';
+        }).join('') + '</tbody></table>' : '<div class="empty">暂无商品</div>') + '</div>' +
+      '<div class="card"><div class="card-head"><div class="card-title">我的商品</div></div>' +
+      (d.myProducts.length ? '<table><thead><tr><th>商品</th><th>售价</th><th>库存</th><th>累计销量</th></tr></thead><tbody>' +
+        d.myProducts.map((p) => '<tr><td class="product-name">' + esc(p.title) + '<br><span class="card-sub">' + esc(p.status) + '</span></td>' +
+          '<td>' + money(p.price) + '</td><td>' + p.stock + '</td><td>' + p.salesCount + '</td></tr>').join('') + '</tbody></table>'
+        : '<div class="empty">还没有商品</div>') + '</div></div>';
+  };
+
+  H.simTick = async (ds) => {
+    const days = Number(ds.days || 1);
+    const r = await Api.req('/simulate/tick', { method: 'POST', body: { days } });
+    const last = (r.days || [])[(r.days || []).length - 1];
+    toast('推进 ' + r.advanced + ' 天' + (last ? '，市场 GMV ' + money(last.marketGmv) : ''));
+    await render();
+  };
+  H.simReset = async () => {
+    await Api.req('/simulate/reset', { method: 'POST', body: {} });
+    toast('沙盘时钟已重置');
+    await render();
+  };
+
+  /* ---------------- 平台：市场沙盘 ---------------- */
+  VIEW.asim = async () => {
+    const d = await Api.req('/simulate/state?days=21');
+    const empty = !d.history.length;
+    const total = d.rank.reduce((a, b) => a + b.revenue, 0);
+    return '<div class="page-head"><div><h1>市场沙盘</h1><p>第 ' + d.day + ' 天 · ' + esc(d.simDate) +
+      '（季节系数 ' + d.market.seasonFactor + ' / 大促系数 ' + d.market.promoFactor + '）</p></div>' + simToolbar(true) + '</div>' +
+      '<div class="grid grid-4" style="margin-bottom:16px">' +
+      '<div class="kpi"><div class="kpi-label">市场日 GMV</div><div class="kpi-value coin">' + money(d.market.gmv) + '</div><div class="kpi-foot">成交 ' + (d.market.orders || 0) + ' 件</div></div>' +
+      '<div class="kpi"><div class="kpi-label">参与店铺</div><div class="kpi-value">' + d.rank.length + '</div><div class="kpi-foot">在营</div></div>' +
+      '<div class="kpi"><div class="kpi-label">店铺日均营收</div><div class="kpi-value">' + money(d.rank.length ? total / d.rank.length : 0) + '</div></div>' +
+      '<div class="kpi"><div class="kpi-label">累计推演</div><div class="kpi-value">' + d.ticks + ' 次</div><div class="kpi-foot">' + d.history.length + ' 天快照</div></div></div>' +
+      '<div class="card"><div class="card-head"><div class="card-title">市场日 GMV 走势</div></div>' +
+      (empty ? '<div class="empty">推进后出现走势</div>' : simBars(d.history, 'marketGmv', 'date')) + '</div>' +
+      '<div class="card" style="margin-top:16px"><div class="card-head"><div class="card-title">店铺营收榜（最近一天）</div></div>' +
+      (d.rank.length ? rankTable(d.rank) : '<div class="empty">暂无数据</div>') + '</div>';
   };
 
   /* ---------------- 商家：营销 ---------------- */

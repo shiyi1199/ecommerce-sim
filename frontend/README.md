@@ -62,3 +62,15 @@ node frontend/scripts/flow.mjs http://127.0.0.1:3000
 - 店铺审核入参：前端传 `{ approved: true|false }`，契约写的是 `{ status, reason? }`，需要统一。
 - 暂停店铺：前端不传 `reason`，契约里是必填，建议改成可选。
 
+
+## 经营沙盘（/api/simulate）
+
+推演时钟与每日市场快照，供「沙盘推演 / 市场沙盘」两个页面使用。
+
+- `GET  /api/simulate/state?days=14` → 当前天数、市场日 GMV、店铺排名、我的走势、类目价格带、我的商品
+- `POST /api/simulate/tick {days:1|7}` → 推进 N 天：NPC 与我的店一起按「成本×(1+毛利) 与竞品均价 72/28 加权」重新定价，按季节/大促系数与价格弹性产生需求，库存不足丢单，库存≤10 自动补 40
+- `POST /api/simulate/reset` → 清空 SimDay 快照并把时钟归零（不动商品数据）
+
+数据模型：`sim_state`（单行，day/simDate/ticks）与 `sim_days`（每天一条 JSON 快照）。改完 schema 需要 `npx prisma db push`。
+
+学生的杠杆：在「商品管理」改价/上下架 → 回到「沙盘推演」点推进 → 看销量、排名、类目价格带变化。

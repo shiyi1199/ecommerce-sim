@@ -293,3 +293,25 @@ model Transaction {
 
   @@map("transactions")
 }
+
+// ===== 经营沙盘：仿真时钟与每日市场快照 =====
+model SimState {
+  id        Int      @id @default(1)
+  day       Int      @default(0)
+  simDate   DateTime @default(now())
+  ticks     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("sim_state")
+}
+
+model SimDay {
+  id        String   @id @default(uuid())
+  day       Int
+  date      String   // YYYY-MM-DD
+  payload   String   // JSON：各店当日营收、销量、均价、商品明细
+  createdAt DateTime @default(now())
+
+  @@unique([day])
+  @@map("sim_days")
+}
