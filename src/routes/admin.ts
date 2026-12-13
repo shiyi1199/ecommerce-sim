@@ -40,7 +40,7 @@ router.put('/shops/:id/audit', authMiddleware, adminMiddleware, async (req: Auth
   try {
     const { status, reason } = req.body;
 
-    if (!['active', 'closed'].includes(status)) {
+    if (!['ACTIVE', 'closed'].includes(status)) {
       return errorResponse(res, 'VALIDATION_ERROR', '无效的状态');
     }
 
@@ -63,7 +63,7 @@ router.put('/shops/:id/suspend', authMiddleware, adminMiddleware, async (req: Au
 
     const shop = await prisma.shop.update({
       where: { id: req.params.id },
-      data: { status: 'suspended' }
+      data: { status: 'SUSPENDED' }
     });
 
     successResponse(res, { shop }, '店铺已暂停');
@@ -115,7 +115,7 @@ router.get('/statistics', authMiddleware, adminMiddleware, async (req: AuthReque
   try {
     const { startDate, endDate } = req.query;
 
-    const where: any = { status: { in: ['received', 'completed'] } };
+    const where: any = { status: { in: ['RECEIVED', 'COMPLETED'] } };
     if (startDate || endDate) {
       where.receiveTime = {};
       if (startDate) where.receiveTime.gte = new Date(startDate as string);
@@ -124,13 +124,13 @@ router.get('/statistics', authMiddleware, adminMiddleware, async (req: AuthReque
 
     const orders = await prisma.order.findMany({ where });
 
-    const gmv = orders.reduce((sum, o) => sum + o.payAmount.toNumber(), 0);
+    const gmv = orders.reduce((sum, o) => sum + o.payAmount, 0);
     const orderCount = orders.length;
-    const commissionTotal = orders.reduce((sum, o) => sum + o.commission.toNumber(), 0);
+    const commissionTotal = orders.reduce((sum, o) => sum + o.commission, 0);
 
     const userCount = await prisma.user.count();
-    const shopCount = await prisma.shop.count({ where: { status: 'active' } });
-    const productCount = await prisma.product.count({ where: { status: 'active' } });
+    const shopCount = await prisma.shop.count({ where: { status: 'ACTIVE' } });
+    const productCount = await prisma.product.count({ where: { status: 'ACTIVE' } });
 
     successResponse(res, {
       gmv: gmv.toFixed(2),

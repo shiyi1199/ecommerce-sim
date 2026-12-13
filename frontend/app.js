@@ -4,6 +4,18 @@
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (n) => '¥' + Number(n || 0).toFixed(2);
+  // 图片字段兼容：数组或 JSON 字符串
+  const firstImage = (v) => {
+    if (!v) return '';
+    if (Array.isArray(v)) return v[0] || '';
+    if (typeof v === 'string') {
+      if (v.startsWith('[') || v.startsWith('{')) {
+        try { const a = JSON.parse(v); return Array.isArray(a) ? (a[0] || '') : (a.url || ''); } catch { return ''; }
+      }
+      return v;
+    }
+    return '';
+  };
   const dt = (s) => (s ? new Date(s).toLocaleString('zh-CN', { hour12: false }) : '-');
   const toast = (msg, bad) => {
     const t = el('toast');
@@ -144,11 +156,13 @@
       const prices = (p.skus || []).map((s) => Number(s.price));
       const low = prices.length ? Math.min.apply(null, prices) : 0;
       const stock = (p.skus || []).reduce((a, s) => a + Number(s.stock || 0), 0);
-      const img = (p.mainImages && p.mainImages.length) ? p.mainImages[0] : '';
+      const img = firstImage(p.mainImages);
+      const catName = (p.category && p.category.name)
+        || (state.cats.find((c) => c.id === p.categoryId) || {}).name || '';
       return '<div class="card clickable-card" data-act="openProduct" data-id="' + p.id + '">' +
-        (img ? '<img class="tile-thumb" src="' + esc(img) + '" alt="" loading="lazy">' : '<div class="tile-thumb tile-thumb-empty">无图</div>') +
+        (img ? '<img class="tile-thumb" src="' + esc(img) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : '<div class="tile-thumb tile-thumb-empty">无图</div>') +
         '<div class="card-title">' + esc(p.title) + '</div>' +
-        '<div class="card-sub">' + esc(p.shop ? p.shop.name : '') + ' · ' + esc(p.category ? p.category.name : '') + '</div>' +
+        '<div class="card-sub">' + esc(p.shop ? p.shop.name : '') + ' · ' + esc(catName) + '</div>' +
         '<div class="tile-price">' + money(low) + ' 起</div>' +
         '<div class="tile-meta"><span>销量 ' + (p.salesCount || 0) + '</span><span>库存 ' + stock + '</span></div>' +
         '</div>';
@@ -185,10 +199,10 @@
     const rv = (reviews.items || []).slice(0, 3).map((r) =>
       '<div class="tip info"><div class="tip-dot"></div><div>' + '★'.repeat(r.rating) + ' ' + esc(r.content || '（无内容）') + ' <span class="card-sub">— ' + esc(r.buyer ? r.buyer.nickname : '买家') + '</span></div></div>').join('');
     openModal('商品详情', p.title,
-      ((p.mainImages && p.mainImages.length) ? '<img class="detail-thumb" src="' + esc(p.mainImages[0]) + '" alt="">' : '') +
+      (firstImage(p.mainImages) ? '<img class="detail-thumb" src="' + esc(firstImage(p.mainImages)) + '" alt="">' : '') +
       '<div class="kv" style="margin-bottom:14px">' +
       '<span>店铺</span><div>' + esc(p.shop ? p.shop.name : '') + '</div>' +
-      '<span>类目</span><div>' + esc(p.category ? p.category.name : '') + '</div>' +
+      '<span>类目</span><div>' + esc((p.category && p.category.name) || (state.cats.find((c) => c.id === p.categoryId) || {}).name || '') + '</div>' +
       '<span>销量</span><div>' + (p.salesCount || 0) + '</div>' +
       '<span>描述</span><div>' + esc(p.description || '—') + '</div>' +
       '</div>' +

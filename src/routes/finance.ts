@@ -65,7 +65,7 @@ router.post('/withdraw', authMiddleware, async (req: AuthRequest, res) => {
     const { amount } = req.body;
 
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
-    if (!user || user.balance.lt(amount)) {
+    if (!user || user.balance < amount) {
       return errorResponse(res, 'INSUFFICIENT_BALANCE', '余额不足');
     }
 
@@ -80,7 +80,7 @@ router.post('/withdraw', authMiddleware, async (req: AuthRequest, res) => {
           userId: req.user!.id,
           type: 'withdraw',
           amount: -amount,
-          balance: user.balance.toNumber() - amount,
+          balance: user.balance - amount,
           description: '虚拟提现'
         }
       });
@@ -114,7 +114,7 @@ router.post('/deposit', authMiddleware, async (req: AuthRequest, res) => {
           userId: req.user!.id,
           type: 'deposit',
           amount,
-          balance: user.balance.toNumber() + amount,
+          balance: user.balance + amount,
           description: '虚拟充值'
         }
       });
@@ -141,7 +141,7 @@ router.get('/profit', authMiddleware, async (req: AuthRequest, res) => {
     const orders = await prisma.order.findMany({
       where: {
         shopId: shop.id,
-        status: { in: ['received', 'completed'] },
+        status: { in: ['RECEIVED', 'COMPLETED'] },
         ...(startDate || endDate ? {
           receiveTime: {
             ...(startDate ? { gte: new Date(startDate as string) } : {}),
@@ -162,9 +162,9 @@ router.get('/profit', authMiddleware, async (req: AuthRequest, res) => {
     });
 
     // 计算
-    const revenue = orders.reduce((sum, o) => sum + o.payAmount.toNumber(), 0);
-    const commissionTotal = orders.reduce((sum, o) => sum + o.commission.toNumber(), 0);
-    const adCost = ads.reduce((sum, a) => sum + a.cost.toNumber(), 0);
+    const revenue = orders.reduce((sum, o) => sum + o.payAmount, 0);
+    const commissionTotal = orders.reduce((sum, o) => sum + o.commission, 0);
+    const adCost = ads.reduce((sum, a) => sum + a.cost, 0);
     
     // 简化版：成本需要从订单商品计算
     const cost = 0; // TODO: 计算商品成本

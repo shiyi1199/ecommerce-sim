@@ -30,7 +30,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
 
     // 检查商品是否存在
     const product = await prisma.product.findUnique({ where: { id: productId } });
-    if (!product || product.status !== 'active') {
+    if (!product || product.status !== 'ACTIVE') {
       return errorResponse(res, 'PRODUCT_OFFSHELF', '商品不存在或已下架');
     }
 

@@ -22,7 +22,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
         name,
         category,
         description,
-        status: 'pending'
+        status: 'PENDING'
       }
     });
 
@@ -109,7 +109,7 @@ router.get('/', async (req, res) => {
     const pageNum = parseInt(page as string);
     const limitNum = parseInt(limit as string);
 
-    const where = category ? { category: category as string, status: 'active' } : { status: 'active' };
+    const where = category ? { category: category as string, status: 'ACTIVE' } : { status: 'ACTIVE' };
 
     const [shops, total] = await Promise.all([
       prisma.shop.findMany({

@@ -24,7 +24,7 @@ router.post('/', authMiddleware, merchantMiddleware, async (req: AuthRequest, re
         startTime: new Date(startTime),
         endTime: new Date(endTime),
         rules,
-        status: 'draft'
+        status: 'DRAFT'
       }
     });
 

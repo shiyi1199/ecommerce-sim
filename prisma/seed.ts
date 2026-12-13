@@ -86,7 +86,7 @@ async function main() {
       name: '测试旗舰店',
       category: '服装',
       description: '这是一个测试店铺',
-      status: 'active',
+      status: 'ACTIVE',
       deposit: 5000
     }
   });
@@ -141,9 +141,9 @@ async function main() {
         subtitle: prod.subtitle,
         categoryId: prod.categoryId,
         brand: prod.brand,
-        mainImages: prod.mainImages,
+        mainImages: JSON.stringify(prod.mainImages),
         description: prod.description,
-        status: 'active'
+        status: 'ACTIVE'
       }
     });
 
@@ -176,3 +176,4 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+

@@ -25,7 +25,7 @@ router.post('/', authMiddleware, merchantMiddleware, async (req: AuthRequest, re
         budget,
         startTime: new Date(startTime),
         endTime: endTime ? new Date(endTime) : null,
-        status: 'active'
+        status: 'ACTIVE'
       }
     });
 
@@ -141,7 +141,7 @@ router.put('/:id/resume', authMiddleware, merchantMiddleware, async (req: AuthRe
 
     const updatedAdvertisement = await prisma.advertisement.update({
       where: { id: req.params.id },
-      data: { status: 'active' }
+      data: { status: 'ACTIVE' }
     });
 
     successResponse(res, { advertisement: updatedAdvertisement }, '广告已恢复');

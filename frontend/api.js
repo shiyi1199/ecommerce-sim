@@ -1,8 +1,10 @@
 /* 云集电商沙盘 · 接口客户端 */
 (function () {
-  const API = (location.protocol === 'file:' || !location.port || location.port === '5500')
-    ? 'http://localhost:3000/api'
-    : '/api';
+  /* 接口基址：由后端托管（同源 3000）走相对 /api；静态预览或其他端口回落到后端地址。
+     可在页面里用 window.API_BASE 覆盖，例如 window.API_BASE = 'http://10.0.0.5:3000/api' */
+  const API = window.API_BASE || (location.port === '3000' && location.protocol !== 'file:'
+    ? '/api'
+    : 'http://localhost:3000/api');
 
   function token() {
     return localStorage.getItem('yj_token') || '';

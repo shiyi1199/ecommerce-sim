@@ -6,6 +6,39 @@ import { successResponse, errorResponse, paginatedResponse } from '../utils/resp
 const router = Router();
 
 // 创建商品
+router.get('/my', authMiddleware, merchantMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const { status, page = '1', limit = '20' } = req.query;
+    const pageNum = parseInt(page as string);
+    const limitNum = parseInt(limit as string);
+
+    const shop = await prisma.shop.findUnique({ where: { ownerId: req.user!.id } });
+    if (!shop) {
+      return errorResponse(res, 'NOT_FOUND', '请先创建店铺', 404);
+    }
+
+    const where: any = { shopId: shop.id };
+    if (status) where.status = status;
+
+    const [products, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        include: { skus: true },
+        skip: (pageNum - 1) * limitNum,
+        take: limitNum,
+        orderBy: { updatedAt: 'desc' }
+      }),
+      prisma.product.count({ where })
+    ]);
+
+    paginatedResponse(res, products, total, pageNum, limitNum);
+  } catch (error) {
+    console.error('获取我的商品列表失败:', error);
+    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
+  }
+});
+
+// 上架商品
 router.post('/', authMiddleware, merchantMiddleware, async (req: AuthRequest, res) => {
   try {
     const { title, subtitle, categoryId, brand, mainImages, detailImages, description, skus } = req.body;
@@ -27,7 +60,7 @@ router.post('/', authMiddleware, merchantMiddleware, async (req: AuthRequest, re
         mainImages: mainImages || [],
         detailImages: detailImages || [],
         description,
-        status: 'draft',
+        status: 'DRAFT',
         skus: {
           create: skus.map((sku: any) => ({
             name: sku.name,
@@ -132,7 +165,7 @@ router.get('/', async (req, res) => {
     const pageNum = parseInt(page as string);
     const limitNum = parseInt(limit as string);
 
-    const where: any = { status: 'active' };
+    const where: any = { status: 'ACTIVE' };
     if (shopId) where.shopId = shopId;
     if (category) where.categoryId = category;
     if (keyword) {
@@ -170,39 +203,6 @@ router.get('/', async (req, res) => {
 });
 
 // 我的商品列表
-router.get('/my', authMiddleware, merchantMiddleware, async (req: AuthRequest, res) => {
-  try {
-    const { status, page = '1', limit = '20' } = req.query;
-    const pageNum = parseInt(page as string);
-    const limitNum = parseInt(limit as string);
-
-    const shop = await prisma.shop.findUnique({ where: { ownerId: req.user!.id } });
-    if (!shop) {
-      return errorResponse(res, 'NOT_FOUND', '请先创建店铺', 404);
-    }
-
-    const where: any = { shopId: shop.id };
-    if (status) where.status = status;
-
-    const [products, total] = await Promise.all([
-      prisma.product.findMany({
-        where,
-        include: { skus: true },
-        skip: (pageNum - 1) * limitNum,
-        take: limitNum,
-        orderBy: { updatedAt: 'desc' }
-      }),
-      prisma.product.count({ where })
-    ]);
-
-    paginatedResponse(res, products, total, pageNum, limitNum);
-  } catch (error) {
-    console.error('获取我的商品列表失败:', error);
-    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
-  }
-});
-
-// 上架商品
 router.put('/:id/onshelf', authMiddleware, merchantMiddleware, async (req: AuthRequest, res) => {
   try {
     const shop = await prisma.shop.findUnique({ where: { ownerId: req.user!.id } });
@@ -220,7 +220,7 @@ router.put('/:id/onshelf', authMiddleware, merchantMiddleware, async (req: AuthR
 
     const updatedProduct = await prisma.product.update({
       where: { id: req.params.id },
-      data: { status: 'active' }
+      data: { status: 'ACTIVE' }
     });
 
     successResponse(res, { product: updatedProduct }, '上架成功');
@@ -242,7 +242,7 @@ router.put('/:id/offshelf', authMiddleware, merchantMiddleware, async (req: Auth
 
     const updatedProduct = await prisma.product.update({
       where: { id: req.params.id },
-      data: { status: 'offshelf' }
+      data: { status: 'OFF_SHELF' }
     });
 
     successResponse(res, { product: updatedProduct }, '下架成功');

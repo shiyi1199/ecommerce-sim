@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../index.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { successResponse, errorResponse, paginatedResponse, generateOrderNo, calculateCommission, calculateShippingFee } from '../utils/response.js';
@@ -7,6 +6,42 @@ import { successResponse, errorResponse, paginatedResponse, generateOrderNo, cal
 const router = Router();
 
 // 创建订单
+router.get('/merchant', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const { status, page = '1', limit = '20' } = req.query;
+    const pageNum = parseInt(page as string);
+    const limitNum = parseInt(limit as string);
+
+    const shop = await prisma.shop.findUnique({ where: { ownerId: req.user!.id } });
+    if (!shop) {
+      return errorResponse(res, 'NOT_FOUND', '请先创建店铺', 404);
+    }
+
+    const where: any = { shopId: shop.id };
+    if (status) where.status = status;
+
+    const [orders, total] = await Promise.all([
+      prisma.order.findMany({
+        where,
+        include: {
+          items: true,
+          buyer: { select: { id: true, nickname: true } }
+        },
+        skip: (pageNum - 1) * limitNum,
+        take: limitNum,
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.order.count({ where })
+    ]);
+
+    paginatedResponse(res, orders, total, pageNum, limitNum);
+  } catch (error) {
+    console.error('获取商家订单列表失败:', error);
+    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
+  }
+});
+
+// 支付订单
 router.post('/', authMiddleware, async (req: AuthRequest, res) => {
   try {
     const { items, addressId, couponId } = req.body;
@@ -62,7 +97,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
       // 计算金额
       let totalAmount = 0;
       const orderItems = shopItems.map(item => {
-        const amount = new Decimal(item.sku.price).mul(item.quantity).toNumber();
+        const amount = (Number(item.sku.price) * item.quantity);
         totalAmount += amount;
         return {
           productId: item.sku.productId,
@@ -77,8 +112,8 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
 
       // 计算佣金
       const categoryId = shopItems[0].product.categoryId;
-      const commissionRate = commissionMap.get(categoryId) || new Decimal(0.05);
-      const commission = calculateCommission(totalAmount, commissionRate.toNumber());
+      const commissionRate = Number(commissionMap.get(categoryId) ?? 0.05);
+      const commission = calculateCommission(totalAmount, commissionRate);
 
       // 计算运费
       const shippingFee = calculateShippingFee(totalAmount);
@@ -101,15 +136,15 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
           shippingFee,
           payAmount,
           commission,
-          status: 'pending_pay',
-          shippingAddress: {
+          status: 'PENDING_PAYMENT',
+          shippingAddress: JSON.stringify({
             name: address.name,
             phone: address.phone,
             province: address.province,
             city: address.city,
             district: address.district,
             detail: address.detail
-          },
+          }),
           items: {
             create: orderItems
           }
@@ -200,42 +235,6 @@ router.get('/', authMiddleware, async (req: AuthRequest, res) => {
 });
 
 // 商家订单列表
-router.get('/merchant', authMiddleware, async (req: AuthRequest, res) => {
-  try {
-    const { status, page = '1', limit = '20' } = req.query;
-    const pageNum = parseInt(page as string);
-    const limitNum = parseInt(limit as string);
-
-    const shop = await prisma.shop.findUnique({ where: { ownerId: req.user!.id } });
-    if (!shop) {
-      return errorResponse(res, 'NOT_FOUND', '请先创建店铺', 404);
-    }
-
-    const where: any = { shopId: shop.id };
-    if (status) where.status = status;
-
-    const [orders, total] = await Promise.all([
-      prisma.order.findMany({
-        where,
-        include: {
-          items: true,
-          buyer: { select: { id: true, nickname: true } }
-        },
-        skip: (pageNum - 1) * limitNum,
-        take: limitNum,
-        orderBy: { createdAt: 'desc' }
-      }),
-      prisma.order.count({ where })
-    ]);
-
-    paginatedResponse(res, orders, total, pageNum, limitNum);
-  } catch (error) {
-    console.error('获取商家订单列表失败:', error);
-    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
-  }
-});
-
-// 支付订单
 router.put('/:id/pay', authMiddleware, async (req: AuthRequest, res) => {
   try {
     const order = await prisma.order.findUnique({ where: { id: req.params.id } });
@@ -248,13 +247,13 @@ router.put('/:id/pay', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, 'PERMISSION_DENIED', '无权操作此订单', 403);
     }
 
-    if (order.status !== 'pending_pay') {
+    if (order.status !== 'PENDING_PAYMENT') {
       return errorResponse(res, 'VALIDATION_ERROR', '订单状态不允许支付');
     }
 
     // 检查余额
     const buyer = await prisma.user.findUnique({ where: { id: req.user!.id } });
-    if (!buyer || buyer.balance.lt(order.payAmount)) {
+    if (!buyer || buyer.balance < order.payAmount) {
       return errorResponse(res, 'INSUFFICIENT_BALANCE', '余额不足');
     }
 
@@ -272,7 +271,7 @@ router.put('/:id/pay', authMiddleware, async (req: AuthRequest, res) => {
           userId: req.user!.id,
           type: 'expense',
           amount: -order.payAmount,
-          balance: buyer.balance.toNumber() - order.payAmount.toNumber(),
+          balance: buyer.balance - order.payAmount,
           relatedId: order.id,
           description: `支付订单 ${order.orderNo}`
         }
@@ -282,7 +281,7 @@ router.put('/:id/pay', authMiddleware, async (req: AuthRequest, res) => {
       await tx.order.update({
         where: { id: req.params.id },
         data: {
-          status: 'paid',
+          status: 'PAID',
           payTime: new Date()
         }
       });
@@ -313,14 +312,14 @@ router.put('/:id/ship', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, 'PERMISSION_DENIED', '无权操作此订单', 403);
     }
 
-    if (order.status !== 'paid') {
+    if (order.status !== 'PAID') {
       return errorResponse(res, 'VALIDATION_ERROR', '订单状态不允许发货');
     }
 
     await prisma.order.update({
       where: { id: req.params.id },
       data: {
-        status: 'shipped',
+        status: 'SHIPPED',
         trackingNo,
         shippingCompany: company,
         shippingTime: new Date()
@@ -337,7 +336,10 @@ router.put('/:id/ship', authMiddleware, async (req: AuthRequest, res) => {
 // 确认收货
 router.put('/:id/receive', authMiddleware, async (req: AuthRequest, res) => {
   try {
-    const order = await prisma.order.findUnique({ where: { id: req.params.id } });
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.id },
+      include: { items: true }
+    });
 
     if (!order) {
       return errorResponse(res, 'NOT_FOUND', '订单不存在', 404);
@@ -347,7 +349,7 @@ router.put('/:id/receive', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, 'PERMISSION_DENIED', '无权操作此订单', 403);
     }
 
-    if (order.status !== 'shipped') {
+    if (order.status !== 'SHIPPED') {
       return errorResponse(res, 'VALIDATION_ERROR', '订单状态不允许确认收货');
     }
 
@@ -356,7 +358,7 @@ router.put('/:id/receive', authMiddleware, async (req: AuthRequest, res) => {
       await tx.order.update({
         where: { id: req.params.id },
         data: {
-          status: 'received',
+          status: 'RECEIVED',
           receiveTime: new Date()
         }
       });
@@ -386,7 +388,7 @@ router.put('/:id/receive', authMiddleware, async (req: AuthRequest, res) => {
       // 商家收入入账
       const shopOwner = await tx.shop.findUnique({ where: { id: order.shopId } });
       if (shopOwner) {
-        const income = order.payAmount.toNumber() - order.commission.toNumber();
+        const income = order.payAmount - order.commission;
         await tx.user.update({
           where: { id: shopOwner.ownerId },
           data: { balance: { increment: income } }
@@ -399,23 +401,26 @@ router.put('/:id/receive', authMiddleware, async (req: AuthRequest, res) => {
             userId: shopOwner.ownerId,
             type: 'income',
             amount: income,
-            balance: owner!.balance.toNumber(),
+            balance: owner!.balance,
             relatedId: order.id,
             description: `订单收入 ${order.orderNo}`
           }
         });
 
-        // 记录平台佣金流水
-        await tx.transaction.create({
-          data: {
-            userId: 'platform', // 平台账户
-            type: 'commission',
-            amount: order.commission.toNumber(),
-            balance: 0,
-            relatedId: order.id,
-            description: `平台佣金 ${order.orderNo}`
-          }
-        });
+        // 记录平台佣金流水（挂到管理员账户，无管理员则跳过，避免外键失败）
+        const platformAdmin = await tx.user.findFirst({ where: { role: 'admin' } });
+        if (platformAdmin) {
+          await tx.transaction.create({
+            data: {
+              userId: platformAdmin.id,
+              type: 'commission',
+              amount: order.commission,
+              balance: platformAdmin.balance,
+              relatedId: order.id,
+              description: `平台佣金 ${order.orderNo}`
+            }
+          });
+        }
       }
     });
 
@@ -440,13 +445,13 @@ router.put('/:id/cancel', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, 'PERMISSION_DENIED', '无权操作此订单', 403);
     }
 
-    if (!['pending_pay', 'paid'].includes(order.status)) {
+    if (!['PENDING_PAYMENT', 'PAID'].includes(order.status)) {
       return errorResponse(res, 'VALIDATION_ERROR', '订单状态不允许取消');
     }
 
     await prisma.order.update({
       where: { id: req.params.id },
-      data: { status: 'cancelled' }
+      data: { status: 'CANCELLED' }
     });
 
     successResponse(res, { success: true }, '订单已取消');
@@ -470,18 +475,122 @@ router.post('/:id/refund', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, 'PERMISSION_DENIED', '无权操作此订单', 403);
     }
 
-    if (!['paid', 'shipped', 'received'].includes(order.status)) {
+    if (!['PAID', 'SHIPPED', 'RECEIVED'].includes(order.status)) {
       return errorResponse(res, 'VALIDATION_ERROR', '订单状态不允许退款');
     }
 
     await prisma.order.update({
       where: { id: req.params.id },
-      data: { status: 'refunding' }
+      data: { status: 'REFUNDING' }
     });
 
     successResponse(res, { success: true }, '退款申请已提交');
   } catch (error) {
     console.error('申请退款失败:', error);
+    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
+  }
+});
+
+// 商家同意退款
+router.put('/:id/refund/approve', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const order = await prisma.order.findUnique({ where: { id: req.params.id } });
+    if (!order) {
+      return errorResponse(res, 'NOT_FOUND', '订单不存在', 404);
+    }
+
+    const shop = await prisma.shop.findFirst({
+      where: { id: order.shopId, ownerId: req.user!.id }
+    });
+    if (!shop && req.user!.role !== 'admin') {
+      return errorResponse(res, 'PERMISSION_DENIED', '无权操作此订单', 403);
+    }
+
+    if (order.status !== 'REFUNDING') {
+      return errorResponse(res, 'VALIDATION_ERROR', '当前状态不允许同意退款');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // 退回买家余额
+      const buyer = await tx.user.findUnique({ where: { id: order.buyerId } });
+      await tx.user.update({
+        where: { id: order.buyerId },
+        data: { balance: { increment: order.payAmount } }
+      });
+
+      await tx.transaction.create({
+        data: {
+          userId: order.buyerId,
+          type: 'income',
+          amount: order.payAmount,
+          balance: (buyer?.balance || 0) + order.payAmount,
+          relatedId: order.id,
+          description: `退款到账 ${order.orderNo}`
+        }
+      });
+
+      // 商家收回已入账收入（若此前已入账）
+      const shopOwner = await tx.shop.findUnique({ where: { id: order.shopId } });
+      if (shopOwner) {
+        const income = order.payAmount - order.commission;
+        await tx.user.update({
+          where: { id: shopOwner.ownerId },
+          data: { balance: { decrement: income } }
+        });
+        const owner = await tx.user.findUnique({ where: { id: shopOwner.ownerId } });
+        await tx.transaction.create({
+          data: {
+            userId: shopOwner.ownerId,
+            type: 'expense',
+            amount: -income,
+            balance: owner?.balance || 0,
+            relatedId: order.id,
+            description: `订单退款冲回 ${order.orderNo}`
+          }
+        });
+      }
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: { status: 'REFUNDED' }
+      });
+    });
+
+    successResponse(res, { success: true }, '退款已同意');
+  } catch (error) {
+    console.error('同意退款失败:', error);
+    errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
+  }
+});
+
+// 商家拒绝退款
+router.put('/:id/refund/reject', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const { reason } = req.body;
+    const order = await prisma.order.findUnique({ where: { id: req.params.id } });
+    if (!order) {
+      return errorResponse(res, 'NOT_FOUND', '订单不存在', 404);
+    }
+
+    const shop = await prisma.shop.findFirst({
+      where: { id: order.shopId, ownerId: req.user!.id }
+    });
+    if (!shop && req.user!.role !== 'admin') {
+      return errorResponse(res, 'PERMISSION_DENIED', '无权操作此订单', 403);
+    }
+
+    if (order.status !== 'REFUNDING') {
+      return errorResponse(res, 'VALIDATION_ERROR', '当前状态不允许拒绝退款');
+    }
+
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { status: order.payTime ? 'PAID' : 'PENDING_PAYMENT' }
+    });
+
+    successResponse(res, { success: true, reason: reason || '' }, '退款已拒绝');
+  } catch (error) {
+    console.error('拒绝退款失败:', error);
     errorResponse(res, 'SERVER_ERROR', '服务器错误', 500);
   }
 });

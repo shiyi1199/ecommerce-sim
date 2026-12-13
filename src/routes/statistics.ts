@@ -15,7 +15,7 @@ router.get('/dashboard', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, 'NOT_FOUND', '请先创建店铺', 404);
     }
 
-    const where: any = { shopId: shop.id, status: { in: ['received', 'completed'] } };
+    const where: any = { shopId: shop.id, status: { in: ['RECEIVED', 'COMPLETED'] } };
     if (startDate || endDate) {
       where.receiveTime = {};
       if (startDate) where.receiveTime.gte = new Date(startDate as string);
@@ -24,7 +24,7 @@ router.get('/dashboard', authMiddleware, async (req: AuthRequest, res) => {
 
     const orders = await prisma.order.findMany({ where });
 
-    const gmv = orders.reduce((sum, o) => sum + o.payAmount.toNumber(), 0);
+    const gmv = orders.reduce((sum, o) => sum + o.payAmount, 0);
     const orderCount = orders.length;
     const avgOrderValue = orderCount > 0 ? gmv / orderCount : 0;
 
@@ -62,7 +62,7 @@ router.get('/sales', authMiddleware, async (req: AuthRequest, res) => {
     }
 
     const orders = await prisma.order.findMany({
-      where: { shopId: shop.id, status: { in: ['received', 'completed'] } },
+      where: { shopId: shop.id, status: { in: ['RECEIVED', 'COMPLETED'] } },
       select: { payAmount: true, receiveTime: true }
     });
 
@@ -70,7 +70,7 @@ router.get('/sales', authMiddleware, async (req: AuthRequest, res) => {
     const data: Record<string, number> = {};
     orders.forEach(order => {
       const date = order.receiveTime?.toISOString().slice(0, 10) || 'unknown';
-      data[date] = (data[date] || 0) + order.payAmount.toNumber();
+      data[date] = (data[date] || 0) + order.payAmount;
     });
 
     successResponse(res, { data });

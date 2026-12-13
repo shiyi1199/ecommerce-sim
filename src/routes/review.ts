@@ -16,7 +16,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, 'PERMISSION_DENIED', '无权评价此订单', 403);
     }
 
-    if (!['received', 'completed'].includes(order.status)) {
+    if (!['RECEIVED', 'COMPLETED'].includes(order.status)) {
       return errorResponse(res, 'VALIDATION_ERROR', '订单状态不允许评价');
     }
 
@@ -36,14 +36,14 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
         shopId: order.shopId,
         rating,
         content,
-        images: images || []
+        images: Array.isArray(images) ? JSON.stringify(images) : (images || null)
       }
     });
 
     // 更新订单状态为已完成
     await prisma.order.update({
       where: { id: orderId },
-      data: { status: 'completed' }
+      data: { status: 'COMPLETED' }
     });
 
     successResponse(res, { review }, '评价成功');

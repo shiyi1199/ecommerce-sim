@@ -1,5 +1,10 @@
 [hidden] { display: none !important; }
 
+/* 侧栏固定高度，退出登录按钮始终可见 */
+.sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.sidebar .nav { flex: 1; overflow-y: auto; }
+.sidebar-foot { margin-top: auto; }
+
 td button, .action-bar button { white-space: nowrap; }
 td.product-name { min-width: 150px; }
 td.action-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
